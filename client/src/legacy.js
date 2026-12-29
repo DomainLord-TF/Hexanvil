@@ -273,7 +273,7 @@ export function initOmniForge() {
         var cat = state.cat;
         if (cat.type === "temp") return fromCelsius(toCelsius(v, fromId), toId);
         if (cat.type === "fuel") {
-          if (v === 0) return NaN;
+          if (v <= 0) return NaN;
           return fromKmL(toKmL(v, fromId), toId);
         }
         return v * unitById(cat, fromId).f / unitById(cat, toId).f;
@@ -301,7 +301,8 @@ export function initOmniForge() {
       function parseInput(str) {
         if (typeof str !== "string") return NaN;
         var t = str.replace(/,/g, "").trim();
-        if (t === "" || t === "-" || t === "." || t === "-.") return NaN;
+        /* Plain decimal or scientific notation only: Number() would also take 0x10, Infinity or 0b101. */
+        if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t)) return NaN;
         var n = Number(t);
         return isNaN(n) ? NaN : n;
       }
@@ -384,8 +385,10 @@ export function initOmniForge() {
           els.exactVal.textContent = "—";
         } else if (state.cat.type === "temp" && toCelsius(srcVal, srcUnit.id) < -273.15 - 1e-9) {
           els.exactVal.textContent = "Below absolute zero — 0 K = −273.15 °C = −459.67 °F is the lowest possible temperature; no value can be lower";
-        } else if (state.cat.type === "fuel" && srcVal === 0) {
-          els.exactVal.textContent = "Not defined for 0 — fuel economy is a reciprocal measure";
+        } else if (state.cat.type === "fuel" && srcVal <= 0) {
+          els.exactVal.textContent = srcVal === 0
+            ? "Not defined for 0 — fuel economy is a reciprocal measure"
+            : "Not defined for negative values — fuel economy is always positive";
         } else if (isNaN(result) || !isFinite(result)) {
           els.exactVal.textContent = fmtFull(srcVal) + " " + srcUnit.sym + " has no finite equivalent in " + dstUnit.sym;
         } else {
