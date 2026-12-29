@@ -1,36 +1,78 @@
-# OmniForge Toolkit
+# ⚒️ OmniForge Toolkit
 
-A multi-tool utility that runs entirely in your browser: convert, calculate, conceal.
+**[Screenshots](#-screenshots)** · **[Quick start](#-quick-start)** · **[Security notes](#-security-notes)** · **[Licence](#-licence)**
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-22d3ee.svg)](LICENSE)
+![Client-side only](https://img.shields.io/badge/runs-100%25%20in%20your%20browser-7c3aed.svg)
+![Built with Bun](https://img.shields.io/badge/built%20with-Bun-f9f1e1.svg)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178c6.svg)
+
+### Convert · Calculate · Conceal
+
+*A unit converter, IPv4/IPv6 subnet calculators and crypto & steganography demos in one page, with every calculation done on your own machine.*
+
+[![OmniForge unit converter](docs/screenshots/hero.png)](docs/screenshots/hero.png)
 
 OmniForge began as a personal in-app toolkit. This repository is its public,
 client-side edition, published under a distinct name because "OmniForge" alone
 is already used by several unrelated projects. (The in-app title stays
-"OmniForge"; only the repo name differs.) This edition contains the
-browser-based tools only — there is no server component, and every
-calculation happens locally on your machine.
+"OmniForge"; only the repo name differs.) There is no server component.
 
-## What's inside
+---
 
-- **Unit converter** — 17 categories: length, mass, volume, temperature
+## 🧰 What's inside
+
+- 📏 **Unit converter:** 17 categories: length, mass, volume, temperature
   (with below-absolute-zero flagging), area, speed (Mach labelled at ISA sea
   level, 15 °C), time, pressure, energy, power, data (SI and IEC units
   labelled), fuel economy (reciprocal US/imperial mpg ↔ L/100 km), angle,
-  force, torque, frequency, and density. Conversion factors verified against
+  force, torque, frequency and density. Conversion factors checked against
   NIST/BIPM references.
-- **Subnet calculators** — full IPv4 (CIDR/mask sync, /31 RFC 3021 and /32
+- 🌐 **Subnet calculators:** full IPv4 (CIDR/mask sync, /31 RFC 3021 and /32
   host-route handling, split tables) and IPv6 (complete address math, type
   classification, ip6.arpa reverse names, split tables).
-- **Crypto & steganography demos** (run locally in your browser):
+- 🔐 **Crypto & steganography demos**, all run locally in your browser:
   - AES-256-GCM encryption with PBKDF2 key derivation (210,000 iterations,
     SHA-256), output as a self-contained base64 blob.
   - ML-KEM-768 (FIPS 203) post-quantum key encapsulation, hybrid sealing.
-  - TC-9 — a small experimental playground cipher, included for learning.
-  - LSB image steganography, PNG output only, with live capacity readout.
+  - TC-9, a small experimental playground cipher, included for learning.
+  - LSB image steganography, PNG output only, with a live capacity readout.
 
-## Running it
+---
+
+## 📸 Screenshots
+
+### Unit converter
+
+| | | |
+|:---:|:---:|:---:|
+| [![Fuel economy](docs/screenshots/converter-fuel-economy.png)](docs/screenshots/converter-fuel-economy.png)<br>**Fuel economy**<br>Reciprocal units handled properly: 30 mpg (US) shown in L/100 km. | [![Below absolute zero](docs/screenshots/converter-absolute-zero.png)](docs/screenshots/converter-absolute-zero.png)<br>**Temperature guard**<br>Values below 0 K are flagged instead of silently converted. | [![Every unit](docs/screenshots/converter-every-unit.png)](docs/screenshots/converter-every-unit.png)<br>**Every unit at once**<br>One value shown in every unit of the category; click a row to pick it. |
+
+### Subnet calculators
+
+| | | |
+|:---:|:---:|:---:|
+| [![IPv4 calculator](docs/screenshots/subnet-ipv4.png)](docs/screenshots/subnet-ipv4.png)<br>**IPv4 calculator**<br>Network, broadcast, masks, host range, class, address type and a binary view. | [![IPv4 split](docs/screenshots/subnet-ipv4-split.png)](docs/screenshots/subnet-ipv4-split.png)<br>**Subnet splitting**<br>Split by count or by new prefix, with a row per subnet. | [![IPv6 calculator](docs/screenshots/subnet-ipv6.png)](docs/screenshots/subnet-ipv6.png)<br>**IPv6 calculator**<br>RFC 5952 compression, expanded form, type, /64 count and ip6.arpa name. |
+
+### Crypto & steganography
+
+| | | |
+|:---:|:---:|:---:|
+| [![AES-256-GCM](docs/screenshots/crypto-aes.png)](docs/screenshots/crypto-aes.png)<br>**Password encryption**<br>AES-256-GCM with a PBKDF2-derived key, as one base64 blob. | [![ML-KEM-768](docs/screenshots/crypto-mlkem.png)](docs/screenshots/crypto-mlkem.png)<br>**Post-quantum sealing**<br>ML-KEM-768 keypair, then a message sealed to the public key. | [![TC-9](docs/screenshots/crypto-tc9.png)](docs/screenshots/crypto-tc9.png)<br>**TC-9 playground**<br>A teaching cipher to experiment with. Not for real data. |
+| [![Steganography](docs/screenshots/steganography.png)](docs/screenshots/steganography.png)<br>**Steganography**<br>Hide text in a PNG or JPG cover, optionally encrypted first; download the PNG. | | |
+
+### On a phone
+
+| | | |
+|:---:|:---:|:---:|
+| [![Phone converter](docs/screenshots/phone-converter.png)](docs/screenshots/phone-converter.png)<br>**Converter** | [![Phone subnet](docs/screenshots/phone-subnet.png)](docs/screenshots/phone-subnet.png)<br>**Subnet** | [![Phone crypto](docs/screenshots/phone-crypto.png)](docs/screenshots/phone-crypto.png)<br>**Crypto** |
+
+---
+
+## 🚀 Quick start
 
 You need [Bun](https://bun.sh) (1.x) to build; the output is plain static
-files that any web server — or a local file server — can host.
+files that any web server, or a local file server, can host.
 
 ```sh
 bun install
@@ -43,13 +85,15 @@ Then serve `client/dist/` with any static file server, for example:
 bunx serve client/dist
 ```
 
-One honest caveat: the tools themselves make no network calls (the ML-KEM
-library is bundled locally for exactly that reason), but the stylesheet
-loads the page's fonts from Google Fonts. If you want the page fully
-offline, remove the `@import` at the top of `client/src/theme.css` and the
-page will fall back to system fonts.
+> **Offline use:** the tools themselves make no network calls (the ML-KEM
+> library is bundled locally for exactly that reason), but the stylesheet
+> loads the page's fonts from Google Fonts. For a fully offline page, remove
+> the `@import` at the top of `client/src/theme.css` and the page falls back
+> to system fonts.
 
-## Status
+---
+
+## 🧪 Status
 
 Early release. The calculation core has been adversarially tested (an
 independent QA pass on 2026-12-24 found no breaks and no mislabelled factors).
@@ -59,15 +103,21 @@ transparent pixels (which browsers cannot carry hidden bits in), and checked
 JPG cover handling and the phone-width layout of the Subnet and Crypto &
 Steganography tabs.
 
-## Security notes — read before trusting the crypto tab
+---
+
+## ⚠️ Security notes
+
+> **Read before trusting the crypto tab.**
 
 - **TC-9 is a teaching/playground cipher. Do not protect real data with it.**
 - The AES-256-GCM and ML-KEM-768 demos illustrate standard algorithms; they
   are not audited products and carry no security guarantee.
 - Steganography hides data inside an image; it does not encrypt it. Combine
-  with encryption first if the content matters.
+  it with encryption first if the content matters.
 
-## Licence
+---
 
-MIT — see [LICENSE](LICENSE). The bundled @noble/post-quantum library is
+## 📄 Licence
+
+MIT. See [LICENSE](LICENSE). The bundled @noble/post-quantum library is
 also MIT; see [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
