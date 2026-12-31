@@ -1,0 +1,411 @@
+import { chromium as pw } from 'playwright-core';
+import { PNG } from 'pngjs';
+import jpeg from 'jpeg-js';
+import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
+import { webcrypto } from 'node:crypto';
+import fs from 'node:fs';
+
+// Browser checks for the built page in client/dist/.
+// Serve client/dist/ first (bun tests/serve.mjs), then: bun tests/browser-test.mjs
+// BASE_URL  page to test (default http://127.0.0.1:8765/)
+// OUT_DIR   where screenshots and results.json go (default test-results/)
+// CHROME_PATH  optional Chromium binary; otherwise Playwright's own Chromium.
+const URL0 = process.env.BASE_URL || 'http://127.0.0.1:8765/';
+const ORIGIN = new URL(URL0).origin;
+const OUT = process.env.OUT_DIR || 'test-results';
+fs.mkdirSync(OUT, { recursive: true });
+const results = [];
+const rec = (area, name, ok, detail = '') => { results.push({ area, name, ok, detail }); console.log((ok ? 'PASS' : 'FAIL') + ' [' + area + '] ' + name + (detail ? ' :: ' + detail : '')); };
+const close = (a, b, tol = 1e-12) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
+
+const b = await pw.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH, args: ['--no-sandbox'] } : {}) });
+const ctx = await b.newContext({ acceptDownloads: true });
+const pg = await ctx.newPage();
+const reqs = [], errs = [];
+pg.on('request', r => reqs.push(r.url()));
+pg.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.type() + ': ' + m.text()); });
+pg.on('pageerror', e => errs.push('pageerror: ' + e.message));
+await pg.goto(URL0, { waitUntil: 'load' });
+await pg.waitForTimeout(800);
+
+/* ---------------- Unit converter ---------------- */
+const catIdx = { length: 0, mass: 1, volume: 2, temperature: 3, area: 4, speed: 5, time: 6, pressure: 7, energy: 8, power: 9, data: 10, fuel: 11, angle: 12, force: 13, torque: 14, frequency: 15, density: 16 };
+const nCats = await pg.$$eval('#cats .cat-btn', bs => bs.length);
+rec('converter', '17 category buttons', nCats === 17, String(nCats));
+async function conv(cat, from, to, val) {
+  await pg.locator('#cats .cat-btn').nth(catIdx[cat]).click();
+  await pg.selectOption('#fromUnit', from);
+  await pg.selectOption('#toUnit', to);
+  await pg.fill('#fromVal', String(val));
+  const exact = await pg.textContent('#exactVal');
+  const toVal = await pg.inputValue('#toVal');
+  const m = exact.match(/= (-?[0-9.]+(?:e[-+]?\d+)?) /);
+  return { exact, toVal, num: m ? Number(m[1]) : NaN };
+}
+// Reference values: NIST SP 811 / exact definitions
+const cases = [
+  ['length', 'mi', 'km', 1, 1.609344], ['length', 'nmi', 'ft', 1, 1852 / 0.3048], ['length', 'ly', 'm', 1, 9460730472580800], ['length', 'au', 'km', 1, 149597870.7],
+  ['mass', 'lb', 'kg', 1, 0.45359237], ['mass', 'ozt', 'g', 1, 31.1034768], ['mass', 'st', 'lb', 1, 14], ['mass', 'impton', 'lb', 1, 2240], ['mass', 'uston', 'lb', 1, 2000],
+  ['volume', 'usgal', 'l', 1, 3.785411784], ['volume', 'impgal', 'l', 1, 4.54609], ['volume', 'tbspus', 'tspus', 1, 3], ['volume', 'usgal', 'usfloz', 1, 128], ['volume', 'impgal', 'impfloz', 1, 160],
+  ['temperature', 'c', 'f', 100, 212], ['temperature', 'f', 'c', -40, -40], ['temperature', 'k', 'c', 0, -273.15], ['temperature', 'f', 'k', 98.6, 310.15],
+  ['area', 'acre', 'ft2', 1, 43560], ['area', 'mi2', 'acre', 1, 640], ['area', 'ha', 'acre', 1, 10000 / 4046.8564224],
+  ['speed', 'kn', 'kmh', 1, 1.852], ['speed', 'mph', 'ms', 1, 0.44704], ['speed', 'mach', 'ms', 1, 340.29],
+  ['time', 'wk', 'h', 1, 168], ['time', 'yr', 'd', 1, 365.25],
+  ['pressure', 'atm', 'psi', 1, 101325 / (0.45359237 * 9.80665 / 0.0254 ** 2)], ['pressure', 'atm', 'torr', 1, 760], ['pressure', 'bar', 'kpa', 1, 100], ['pressure', 'mmhg', 'pa', 1, 133.322387415],
+  ['energy', 'kcal', 'kj', 1, 4.184], ['energy', 'kwh', 'kj', 1, 3600], ['energy', 'btu', 'j', 1, 1055.05585262], ['energy', 'ev', 'j', 1, 1.602176634e-19],
+  ['power', 'hp', 'w', 1, 550 * 0.3048 * 0.45359237 * 9.80665], ['power', 'ps', 'w', 1, 735.49875],
+  ['data', 'gib', 'gb', 1, 1.073741824], ['data', 'byte', 'bit', 1, 8], ['data', 'pib', 'byte', 1, 2 ** 50],
+  ['fuel', 'mpgus', 'l100', 30, 100 * 3.785411784 / (30 * 1.609344)], ['fuel', 'l100', 'mpgus', 10, 100 * 3.785411784 / (10 * 1.609344)], ['fuel', 'l100', 'kml', 10, 10], ['fuel', 'mpgimp', 'mpgus', 1, 3.785411784 / 4.54609], ['fuel', 'l100', 'l100', 7, 7],
+  ['angle', 'rad', 'deg', Math.PI, 180], ['angle', 'gon', 'turn', 400, 1], ['angle', 'deg', 'arcsec', 1, 3600],
+  ['force', 'lbf', 'n', 1, 0.45359237 * 9.80665], ['force', 'kgf', 'n', 1, 9.80665], ['force', 'n', 'dyn', 1, 100000],
+  ['torque', 'lbft', 'lbin', 1, 12], ['torque', 'lbft', 'nm', 1, 0.3048 * 0.45359237 * 9.80665],
+  ['frequency', 'hz', 'rpm', 60, 3600], ['frequency', 'ghz', 'mhz', 1, 1000],
+  ['density', 'gcm3', 'lbft3', 1, 1000 / (0.45359237 / 0.3048 ** 3)], ['density', 'lbgal', 'kgm3', 1, 0.45359237 / 0.003785411784],
+];
+const seenCats = new Set();
+for (const [cat, f, t, v, exp] of cases) {
+  const r = await conv(cat, f, t, v);
+  seenCats.add(cat);
+  rec('converter', `${cat}: ${v} ${f} -> ${t}`, close(r.num, exp, 1e-12), `got ${r.num} want ${exp}`);
+}
+rec('converter', 'all 17 categories exercised', seenCats.size === 17, String(seenCats.size));
+// reverse direction typing in To box
+await pg.locator('#cats .cat-btn').nth(catIdx.length).click();
+await pg.selectOption('#fromUnit', 'm'); await pg.selectOption('#toUnit', 'ft');
+await pg.fill('#toVal', '1');
+rec('converter', 'typing in To box back-converts (1 ft -> 0.3048 m)', (await pg.inputValue('#fromVal')) === '0.3048', await pg.inputValue('#fromVal'));
+// swap
+await pg.fill('#fromVal', '2'); await pg.click('#swapBtn');
+rec('converter', 'swap units', (await pg.inputValue('#fromUnit')) === 'ft' && (await pg.inputValue('#toUnit')) === 'm', await pg.textContent('#exactVal'));
+// comma input
+await pg.fill('#fromVal', '1,000');
+rec('converter', 'accepts 1,000 with comma', /1000 ft = 304\.8 m/.test(await pg.textContent('#exactVal')), await pg.textContent('#exactVal'));
+// temperature below absolute zero
+let r = await conv('temperature', 'c', 'k', -300);
+rec('converter', 'temp below absolute zero flagged (-300 C)', /Below absolute zero/.test(r.exact), r.exact + ' | toVal=' + r.toVal);
+const kList = await pg.$$eval('#allUnits .uval', els => els.map(e => e.textContent));
+rec('converter', 'all-units list shows "below 0 K"', kList.some(s => s.startsWith('below 0 K')), kList.join(' | '));
+r = await conv('temperature', 'k', 'c', -1);
+rec('converter', 'negative kelvin flagged', /Below absolute zero/.test(r.exact), r.exact);
+r = await conv('temperature', 'c', 'k', -273.15);
+rec('converter', 'exactly absolute zero not flagged', !/Below/.test(r.exact), r.exact);
+// fuel zero
+r = await conv('fuel', 'mpgus', 'l100', 0);
+rec('converter', 'fuel 0 -> "not defined"', /Not defined for 0/.test(r.exact) && r.toVal === '', r.exact);
+// garbage input
+r = await conv('length', 'm', 'ft', 'abc');
+rec('converter', 'non-numeric input shows dash, no crash', r.exact === '—' && r.toVal === '', r.exact);
+// precision control
+await pg.fill('#fromVal', '1'); await pg.selectOption('#fromUnit', 'm'); await pg.selectOption('#toUnit', 'ft');
+const precBtns = await pg.$$eval('#precSeg button[data-sig]', bs => bs.map(x => x.getAttribute('data-sig')));
+await pg.click('#precSeg button[data-sig="' + precBtns[0] + '"]');
+const v0 = await pg.inputValue('#toVal');
+await pg.click('#precSeg button[data-sig="full"]').catch(() => {});
+const vF = await pg.inputValue('#toVal');
+rec('converter', 'precision buttons change digits', v0 !== vF, `${precBtns.join(',')} -> ${v0} vs ${vF}`);
+// volume cooking panel visible only for volume
+await pg.locator('#cats .cat-btn').nth(catIdx.volume).click();
+const cookVol = await pg.$eval('#cookPanel', e => !e.hidden);
+await pg.locator('#cats .cat-btn').nth(catIdx.mass).click();
+const cookMass = await pg.$eval('#cookPanel', e => !e.hidden);
+rec('converter', 'cooking panel only on Volume', cookVol && !cookMass);
+// click a unit in "every unit" list
+await pg.locator('#cats .cat-btn').nth(catIdx.mass).click();
+await pg.locator('#allUnits .au-btn').nth(4).click();
+rec('converter', 'clicking an "every unit" row sets To unit', (await pg.inputValue('#toUnit')) === 'oz', await pg.inputValue('#toUnit'));
+
+/* ---------------- IPv4 ---------------- */
+await pg.click('#modeSubnet');
+const T = async id => (await pg.textContent('#' + id)).trim();
+async function v4(ip) { await pg.fill('#ipInput', ip); }
+await v4('192.168.1.10/24');
+let got = { n: await T('rNetwork'), bc: await T('rBroadcast'), m: await pg.inputValue('#maskInput'), w: await T('rWildcard'), f: await T('rFirst'), l: await T('rLast'), t: await T('rTotal'), u: await T('rUsable'), c: await T('rClass'), ty: await T('rType') };
+rec('ipv4', '192.168.1.10/24 basics', got.n === '192.168.1.0/24' && got.bc === '192.168.1.255' && got.m === '255.255.255.0' && got.w === '0.0.0.255' && got.f === '192.168.1.1' && got.l === '192.168.1.254' && got.t === '256' && got.u === '254' && got.c === 'C' && /192\.168/.test(got.ty), JSON.stringify(got));
+await v4('203.0.113.77/20');
+rec('ipv4', '203.0.113.77/20', (await T('rNetwork')) === '203.0.112.0/20' && (await T('rBroadcast')) === '203.0.127.255' && (await pg.inputValue('#maskInput')) === '255.255.240.0' && (await T('rUsable')) === '4,094', `${await T('rNetwork')} ${await T('rBroadcast')} ${await T('rUsable')}`);
+await v4('10.20.30.40');
+await pg.fill('#maskInput', '255.255.255.192');
+rec('ipv4', 'mask -> prefix sync (255.255.255.192 = /26)', (await pg.inputValue('#prefixNum')) === '26' && (await pg.inputValue('#prefixRange')) === '26' && (await T('rNetwork')) === '10.20.30.0/26', `${await pg.inputValue('#prefixNum')} ${await T('rNetwork')}`);
+await pg.fill('#prefixNum', '19');
+rec('ipv4', 'prefix -> mask sync (/19 = 255.255.224.0)', (await pg.inputValue('#maskInput')) === '255.255.224.0' && (await T('rNetwork')) === '10.20.0.0/19', `${await pg.inputValue('#maskInput')} ${await T('rNetwork')}`);
+await pg.locator('#prefixRange').fill('28');
+rec('ipv4', 'slider -> mask sync (/28)', (await pg.inputValue('#maskInput')) === '255.255.255.240' && (await pg.inputValue('#prefixNum')) === '28');
+await v4('10.0.0.1/31');
+rec('ipv4', '/31 RFC 3021', (await T('rFirst')) === '10.0.0.0' && (await T('rLast')) === '10.0.0.1' && (await T('rUsable')) === '2' && await pg.$eval('#rNote', e => !e.hidden && /3021/.test(e.textContent)), `${await T('rFirst')}-${await T('rLast')} usable ${await T('rUsable')}`);
+await v4('10.0.0.7/32');
+rec('ipv4', '/32 host route', (await T('rFirst')) === '10.0.0.7' && (await T('rLast')) === '10.0.0.7' && (await T('rUsable')) === '1' && (await pg.inputValue('#maskInput')) === '255.255.255.255');
+await v4('8.8.8.8/0');
+rec('ipv4', '/0', (await T('rNetwork')) === '0.0.0.0/0' && (await T('rBroadcast')) === '255.255.255.255' && (await T('rTotal')) === '4,294,967,296', `${await T('rNetwork')} ${await T('rTotal')}`);
+await v4('255.255.255.254/30');
+rec('ipv4', 'top-of-range 255.255.255.254/30', (await T('rNetwork')) === '255.255.255.252/30' && (await T('rBroadcast')) === '255.255.255.255' && (await T('rClass')).startsWith('E'));
+for (const [ip, want] of [['127.0.0.1', 'Loopback'], ['169.254.3.4', 'Link-local'], ['172.20.1.1', '172.16.0.0/12'], ['172.32.1.1', 'Public'], ['224.0.0.5', 'Multicast'], ['8.8.8.8', 'Public']]) {
+  await v4(ip); rec('ipv4', 'type ' + ip, (await T('rType')).includes(want), await T('rType'));
+}
+await pg.fill('#maskInput', '255.0.255.0');
+rec('ipv4', 'non-contiguous mask rejected', await pg.$eval('#v4Err', e => !e.hidden && /contiguous/.test(e.textContent)));
+for (const bad of ['256.1.1.1', '1.2.3', '1.2.3.4/33', '1.2.3.4/']) { await v4(bad); rec('ipv4', 'rejects ' + bad, await pg.$eval('#v4Err', e => !e.hidden)); }
+await v4('192.168.1.0/24');
+await pg.fill('#splitCount', '4');
+let rows = await pg.$$eval('#splitBody tr', trs => trs.map(tr => Array.from(tr.children).map(td => td.textContent)));
+rec('ipv4', 'split /24 into 4 -> /26', (await pg.inputValue('#splitPrefix')) === '26' && rows.length === 4 && rows[1].join('|') === '2|192.168.1.64/26|192.168.1.64|192.168.1.127|192.168.1.65 – 192.168.1.126|62', JSON.stringify(rows[1]));
+await pg.fill('#splitCount', '5');
+rows = await pg.$$eval('#splitBody tr', trs => trs.length);
+rec('ipv4', 'split count 5 rounds up to 8 subnets (/27)', rows === 8 && (await pg.inputValue('#splitPrefix')) === '27', `rows ${rows}`);
+await pg.fill('#splitPrefix', '31');
+rows = await pg.$$eval('#splitBody tr', trs => trs.map(tr => Array.from(tr.children).map(td => td.textContent)));
+rec('ipv4', 'split to /31 (128 rows, 2 hosts)', rows.length === 128 && rows[0][5] === '2' && rows[127][1] === '192.168.1.254/31', JSON.stringify(rows[127]));
+await pg.fill('#splitPrefix', '32');
+rows = await pg.$$eval('#splitBody tr', trs => trs.length);
+rec('ipv4', 'split to /32 (256 rows)', rows === 256 && (await T('splitNote')) === '', `rows ${rows} note "${await T('splitNote')}"`);
+await pg.fill('#splitPrefix', '20');
+rec('ipv4', 'split prefix shorter than base rejected', await pg.$eval('#splitErr', e => !e.hidden));
+await v4('10.0.0.0/8'); await pg.fill('#splitPrefix', '24');
+rec('ipv4', 'large split capped at 256 rows with note', (await pg.$$eval('#splitBody tr', t => t.length)) === 256 && /65,536/.test(await T('splitNote')), await T('splitNote'));
+await pg.fill('#splitCount', '0');
+rec('ipv4', 'split count 0 rejected', await pg.$eval('#splitErr', e => !e.hidden));
+const bin = await pg.$$eval('#v4Binary .bin-bits', e => e.map(x => x.textContent));
+rec('ipv4', 'binary view', bin[1] === '11111111.00000000.00000000.00000000', bin.join(' '));
+
+/* ---------------- IPv6 ---------------- */
+async function v6(a) { await pg.fill('#v6Input', a); }
+await v6('2001:db8::1/64');
+got = { c: await T('r6AddrComp'), e: await T('r6AddrExp'), n: await T('r6Network'), l: await T('r6Last'), t: await T('r6Total'), ty: await T('r6Type'), rv: await T('r6Rev'), s64: await T('r6Sub64') };
+rec('ipv6', '2001:db8::1/64 basics', got.c === '2001:db8::1' && got.e === '2001:0db8:0000:0000:0000:0000:0000:0001' && got.n === '2001:db8::/64' && got.l === '2001:db8::ffff:ffff:ffff:ffff' && got.t.startsWith('2^64 = 18,446,744,073,709,551,616') && /Documentation/.test(got.ty), JSON.stringify(got));
+rec('ipv6', 'ip6.arpa reverse name', got.rv === '1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa', got.rv);
+await v6('2001:0db8:0000:0000:0001:0000:0000:0001');
+rec('ipv6', 'RFC 5952 compression (first longest zero run)', (await T('r6AddrComp')) === '2001:db8::1:0:0:1', await T('r6AddrComp'));
+await v6('2001:db8:0:1:1:1:1:1');
+rec('ipv6', 'single zero group not compressed', (await T('r6AddrComp')) === '2001:db8:0:1:1:1:1:1', await T('r6AddrComp'));
+await v6('2001:DB8::ABCD');
+rec('ipv6', 'uppercase input normalised', (await T('r6AddrComp')) === '2001:db8::abcd');
+for (const [a, want] of [['::', 'Unspecified'], ['::1', 'Loopback'], ['::ffff:c000:201', 'IPv4-mapped'], ['ff02::1', 'Multicast'], ['fe80::1', 'Link-local'], ['febf::1', 'Link-local'], ['fec0::1', 'Global / other'], ['fd12:3456::1', 'Unique local'], ['fc00::1', 'Unique local'], ['2001::1', 'Teredo'], ['2001:2::5', 'Benchmarking'], ['2606:4700::1111', 'Global unicast'], ['3fff::1', 'Global unicast']]) {
+  await v6(a); rec('ipv6', 'type ' + a, (await T('r6Type')).includes(want), await T('r6Type'));
+}
+await v6('2001:db8:abcd:12::/56');
+rec('ipv6', '/56 network math', (await T('r6Network')) === '2001:db8:abcd::/56' && (await T('r6Last')) === '2001:db8:abcd:ff:ffff:ffff:ffff:ffff' && (await T('r6Sub64')).startsWith('2^8 = 256'), `${await T('r6Network')} ${await T('r6Last')} ${await T('r6Sub64')}`);
+await v6('2001:db8::5/128');
+rec('ipv6', '/128 single address', (await T('r6Network')) === '2001:db8::5/128' && (await T('r6Last')) === '2001:db8::5' && (await T('r6Total')).startsWith('2^0 = 1'), await T('r6Total'));
+await v6('2001:db8::/0');
+rec('ipv6', '/0', (await T('r6Network')) === '::/0' && (await T('r6Last')) === 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff', await T('r6Network'));
+await pg.fill('#v6Prefix', '48');
+rec('ipv6', 'prefix box -> recompute', (await T('r6Network')) === '2001:db8::/48' && (await pg.inputValue('#v6PrefixRange')) === '48');
+for (const bad of ['2001:db8:::1', '1:2:3:4:5:6:7:8:9', 'gggg::1', '1::2::3', '1:2:3:4:5:6:7', '::ffff:192.0.2.1', '2001:db8::1/129']) { await v6(bad); rec('ipv6', 'rejects ' + bad, await pg.$eval('#v6Err', e => !e.hidden), await T('v6Err')); }
+await v6('2001:db8:abcd::/48');
+await pg.fill('#split6Prefix', '64');
+rows = await pg.$$eval('#split6Body tr', trs => trs.map(tr => Array.from(tr.children).map(td => td.textContent)));
+rec('ipv6', 'split /48 into /64 (capped 256, note)', rows.length === 256 && rows[1][1] === '2001:db8:abcd:1::/64' && rows[1][4] === '2001:db8:abcd:1:ffff:ffff:ffff:ffff' && /65,536/.test(await T('split6Note')), `${JSON.stringify(rows[1])} / ${await T('split6Note')}`);
+await pg.fill('#split6Count', '3');
+rows = await pg.$$eval('#split6Body tr', t => t.length);
+rec('ipv6', 'split count 3 -> 4 x /50', rows === 4 && (await pg.inputValue('#split6Prefix')) === '50', `rows ${rows} prefix ${await pg.inputValue('#split6Prefix')}`);
+await pg.fill('#split6Prefix', '40');
+rec('ipv6', 'split prefix shorter than base rejected', await pg.$eval('#split6Err', e => !e.hidden));
+const blocks = await pg.$$eval('#v6Blocks .vb-hex', e => e.map(x => x.textContent));
+rec('ipv6', 'per-block view', blocks.length === 8 && blocks[1] === '0db8', blocks.join(':'));
+
+/* ---------------- Crypto ---------------- */
+await pg.click('#modeCrypto');
+const waitVal = async (id, prev = '') => { for (let i = 0; i < 60; i++) { const v = await pg.inputValue('#' + id); if (v && v !== prev) return v; await pg.waitForTimeout(100); } return ''; };
+const errOf = id => pg.$eval('#' + id, e => e.hidden ? '' : e.textContent);
+const msg = 'Hello, OmniForge ✓ 🔐 — ünïcödé\nline 2';
+// AES
+await pg.fill('#aesText', msg); await pg.fill('#aesPass', 'correct horse battery');
+await pg.click('#aesEncBtn');
+const aesBlob = await waitVal('aesOut');
+rec('aes', 'encrypt produces base64 blob', /^[A-Za-z0-9+/]+=*$/.test(aesBlob), aesBlob.slice(0, 40) + '…');
+await pg.fill('#aesText', aesBlob); await pg.$eval('#aesOut', e => { e.value = '' }); await pg.click('#aesDecBtn');
+rec('aes', 'decrypt round trip', (await waitVal('aesOut')) === msg);
+// independent decrypt in Node
+{
+  const raw = Buffer.from(aesBlob, 'base64'); const salt = raw.subarray(0, 16), iv = raw.subarray(16, 28), ct = raw.subarray(28);
+  const base = await webcrypto.subtle.importKey('raw', new TextEncoder().encode('correct horse battery'), 'PBKDF2', false, ['deriveKey']);
+  const key = await webcrypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 210000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const pt = new TextDecoder().decode(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct));
+  rec('aes', 'blob decrypts independently in Node (PBKDF2-SHA256 210k, AES-256-GCM)', pt === msg);
+}
+await pg.fill('#aesPass', 'wrong'); await pg.$eval('#aesOut', e => { e.value = '' }); await pg.click('#aesDecBtn'); await pg.waitForTimeout(1500);
+rec('aes', 'wrong password rejected', /wrong password/.test(await errOf('aesErr')), await errOf('aesErr'));
+const tampered = aesBlob.slice(0, -6) + (aesBlob.slice(-6, -5) === 'A' ? 'B' : 'A') + aesBlob.slice(-5);
+await pg.fill('#aesPass', 'correct horse battery'); await pg.fill('#aesText', tampered); await pg.click('#aesDecBtn'); await pg.waitForTimeout(1500);
+rec('aes', 'tampered blob rejected', /Could not decrypt/.test(await errOf('aesErr')), await errOf('aesErr'));
+await pg.fill('#aesText', ''); await pg.click('#aesEncBtn');
+rec('aes', 'empty text error', /Type the text/.test(await errOf('aesErr')));
+// ML-KEM
+await pg.click('#pqGenBtn');
+const pub = await pg.inputValue('#pqPub'), priv = await pg.inputValue('#pqPriv');
+rec('mlkem', 'keygen sizes (1184/2400 bytes)', Buffer.from(pub, 'base64').length === 1184 && Buffer.from(priv, 'base64').length === 2400);
+await pg.fill('#pqText', msg); await pg.click('#pqEncBtn');
+const pqBlob = await waitVal('pqOut');
+rec('mlkem', 'seal produces blob', Buffer.from(pqBlob, 'base64').length === 1088 + 12 + Buffer.from(msg).length + 16, String(Buffer.from(pqBlob, 'base64').length));
+await pg.fill('#pqText', pqBlob); await pg.$eval('#pqOut', e => { e.value = '' }); await pg.click('#pqDecBtn');
+rec('mlkem', 'open round trip', (await waitVal('pqOut')) === msg);
+{
+  const raw = Buffer.from(pqBlob, 'base64');
+  const ss = ml_kem768.decapsulate(new Uint8Array(raw.subarray(0, 1088)), new Uint8Array(Buffer.from(priv, 'base64')));
+  const key = await webcrypto.subtle.importKey('raw', ss, { name: 'AES-GCM' }, false, ['decrypt']);
+  const pt = new TextDecoder().decode(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.subarray(1088, 1100) }, key, raw.subarray(1100)));
+  rec('mlkem', 'blob opens independently with reference @noble/post-quantum', pt === msg);
+  const kp = ml_kem768.keygen();
+  const enc = ml_kem768.encapsulate(kp.publicKey);
+  const ss2 = await pg.evaluate(([c, s]) => Array.from(window.MLKEM768.decapsulate(new Uint8Array(c), new Uint8Array(s))), [Array.from(enc.cipherText), Array.from(kp.secretKey)]);
+  rec('mlkem', 'bundled lib decapsulates a reference-library ciphertext (interop)', Buffer.from(ss2).equals(Buffer.from(enc.sharedSecret)));
+}
+await pg.click('#pqGenBtn'); // new keys, old blob
+await pg.fill('#pqText', pqBlob); await pg.$eval('#pqOut', e => { e.value = '' }); await pg.click('#pqDecBtn'); await pg.waitForTimeout(500);
+rec('mlkem', 'wrong private key rejected', /Could not open/.test(await errOf('pqErr')), await errOf('pqErr'));
+await pg.fill('#pqPub', 'AAAA'); await pg.fill('#pqText', 'x'); await pg.click('#pqEncBtn');
+rec('mlkem', 'bad public key rejected', /1,184 bytes/.test(await errOf('pqErr')));
+// TC-9
+const long = 'The quick brown fox jumps over the lazy dog. '.repeat(9) + '✓🔐';
+for (const [label, text] of [['short', msg], ['multi-block 400+ bytes', long], ['1 char', 'x']]) {
+  await pg.fill('#toyText', text); await pg.fill('#toyPass', 'tc9-pass'); await pg.$eval('#toyOut', e => { e.value = '' }); await pg.click('#toyEncBtn');
+  const tb = await pg.inputValue('#toyOut');
+  await pg.fill('#toyText', tb); await pg.$eval('#toyOut', e => { e.value = '' }); await pg.click('#toyDecBtn');
+  rec('tc9', 'round trip ' + label, (await pg.inputValue('#toyOut')) === text, (await errOf('toyErr')));
+  if (label === 'short') {
+    await pg.fill('#toyPass', 'tc9-wrong'); await pg.$eval('#toyOut', e => { e.value = '' }); await pg.click('#toyDecBtn');
+    rec('tc9', 'wrong password rejected', /Could not decrypt/.test(await errOf('toyErr')) && (await pg.inputValue('#toyOut')) === '');
+    await pg.fill('#toyText', msg); await pg.fill('#toyPass', 'tc9-pass'); await pg.click('#toyEncBtn'); const b1 = await pg.inputValue('#toyOut');
+    await pg.click('#toyEncBtn'); const b2 = await pg.inputValue('#toyOut');
+    rec('tc9', 'random salt: same input gives different blobs', b1 !== b2);
+  }
+}
+
+/* ---------------- Steganography ---------------- */
+function makePng(w, h, alphaFn = () => 255) {
+  const p = new PNG({ width: w, height: h });
+  for (let i = 0; i < w * h; i++) { p.data[i * 4] = (i * 37) & 255; p.data[i * 4 + 1] = (i * 91) & 255; p.data[i * 4 + 2] = (i * 13 + 7) & 255; p.data[i * 4 + 3] = alphaFn(i); }
+  return PNG.sync.write(p);
+}
+function makeJpg(w, h) {
+  const data = Buffer.alloc(w * h * 4);
+  for (let i = 0; i < w * h; i++) { data[i * 4] = (i * 3) & 255; data[i * 4 + 1] = 128; data[i * 4 + 2] = (i >> 4) & 255; data[i * 4 + 3] = 255; }
+  return jpeg.encode({ data, width: w, height: h }, 90).data;
+}
+async function setCover(buf, name, mime) {
+  await pg.setInputFiles('#stegFile', { name, mimeType: mime, buffer: buf });
+  for (let i = 0; i < 50; i++) { const t = await pg.textContent('#stegCap'); if (/can hold/.test(t) || !(await pg.$eval('#stegErr', e => e.hidden))) break; await pg.waitForTimeout(100); }
+}
+async function hide(text, pass) {
+  await pg.fill('#stegMsg', text); await pg.fill('#stegPass', pass || '');
+  await pg.click('#stegHideBtn');
+  for (let i = 0; i < 80; i++) { if (await pg.$('#stegResult a') || !(await pg.$eval('#stegErr', e => e.hidden))) break; await pg.waitForTimeout(100); }
+  const a = await pg.$('#stegResult a');
+  if (!a) return null;
+  const bytes = await pg.evaluate(async () => { const r = await fetch(document.querySelector('#stegResult a').href); return Array.from(new Uint8Array(await r.arrayBuffer())); });
+  return Buffer.from(bytes);
+}
+async function extract(buf, pass, name = 'stego.png', mime = 'image/png') {
+  await pg.$eval('#stegOut', e => { e.value = '' });
+  await pg.setInputFiles('#stegFile2', { name, mimeType: mime, buffer: buf });
+  await pg.fill('#stegPass2', pass || '');
+  await pg.click('#stegReadBtn');
+  for (let i = 0; i < 60; i++) { if ((await pg.inputValue('#stegOut')) || !(await pg.$eval('#stegReadErr', e => e.hidden))) break; await pg.waitForTimeout(100); }
+  return { out: await pg.inputValue('#stegOut'), err: await errOf('stegReadErr') };
+}
+await setCover(makePng(80, 60), 'cover.png', 'image/png');
+await pg.fill('#stegMsg', ''); await pg.waitForTimeout(200);
+const cap = await pg.textContent('#stegCap');
+rec('steg', 'capacity readout (80x60 -> 1,796 bytes)', /80×60/.test(cap) && /1,796 bytes/.test(cap), cap);
+let png = await hide(msg);
+rec('steg', 'hide in PNG produces PNG download', !!png && png.subarray(1, 4).toString() === 'PNG', await errOf('stegErr'));
+fs.writeFileSync(OUT + '/stego.png', png);
+let ex = await extract(png);
+rec('steg', 'PNG cover round trip (no password)', ex.out === msg, ex.err);
+png = await hide(msg, 'steg-pass');
+ex = await extract(png, 'steg-pass');
+rec('steg', 'PNG cover round trip (with password)', ex.out === msg, ex.err);
+ex = await extract(png, '');
+rec('steg', 'password-protected: asks for password', /password-protected/.test(ex.err), ex.err);
+ex = await extract(png, 'nope');
+rec('steg', 'wrong password rejected', /wrong password/.test(ex.err), ex.err);
+ex = await extract(makePng(40, 40));
+rec('steg', 'plain PNG: "no hidden message"', /No hidden message|not readable/.test(ex.err), ex.err);
+await pg.fill('#stegMsg', 'x'.repeat(2000));
+rec('steg', 'capacity readout flags too long', /too long/.test(await pg.textContent('#stegCap')));
+await pg.click('#stegHideBtn'); await pg.waitForTimeout(300);
+rec('steg', 'too-long message refused with clear error', /can only hold/.test(await errOf('stegErr')), await errOf('stegErr'));
+// re-saved as JPG destroys message
+{
+  const dec = PNG.sync.read(png); const j = jpeg.encode({ data: dec.data, width: dec.width, height: dec.height }, 95).data;
+  ex = await extract(j, 'steg-pass', 'resaved.jpg', 'image/jpeg');
+  rec('steg', 'stego PNG re-saved as JPG -> clean error (expected loss)', ex.out === '' && ex.err !== '', ex.err);
+}
+// JPG cover
+await setCover(makeJpg(96, 64), 'cover.jpg', 'image/jpeg');
+const capJ = await pg.textContent('#stegCap');
+png = await hide(msg);
+ex = png ? await extract(png) : { out: '', err: 'no output: ' + (await errOf('stegErr')) };
+rec('steg', 'JPG cover -> PNG output round trip (no password)', ex.out === msg, capJ + ' / ' + ex.err);
+png = await hide(msg, 'jp');
+ex = png ? await extract(png, 'jp') : { out: '', err: 'no output' };
+rec('steg', 'JPG cover -> PNG output round trip (with password)', ex.out === msg, ex.err);
+// transparent PNG covers: browsers can't keep LSBs in non-opaque pixels, so the tool must refuse cleanly
+for (const [label, fn] of [['fully transparent', () => 0], ['partly translucent', i => (i % 7 === 0 ? 128 : 255)]]) {
+  await setCover(makePng(80, 60, fn), label + '.png', 'image/png');
+  png = await hide(msg);
+  const e = await errOf('stegErr');
+  rec('steg', label + ' PNG cover refused with clear message (no false "Done")', !png && /transparent/.test(e), e);
+}
+await setCover(makePng(80, 60, i => (i >= 2400 ? 0 : 255)), 'bottom-transparent.png', 'image/png');
+png = await hide(msg);
+ex = png ? await extract(png) : { out: '', err: 'no output: ' + (await errOf('stegErr')) };
+rec('steg', 'PNG with transparency outside the payload area still works', ex.out === msg, ex.err);
+// tiny image
+await setCover(makePng(2, 2), 'tiny.png', 'image/png');
+await pg.fill('#stegMsg', 'hi'); await pg.click('#stegHideBtn'); await pg.waitForTimeout(300);
+rec('steg', 'tiny 2x2 cover refused cleanly', /can only hold/.test(await errOf('stegErr')), await errOf('stegErr'));
+// non-image
+await pg.setInputFiles('#stegFile', { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') }); await pg.waitForTimeout(500);
+rec('steg', 'non-image file refused', /could not be read as an image/.test(await errOf('stegErr')), await errOf('stegErr'));
+
+/* ---------------- Layout at phone width ---------------- */
+const mob = await ctx.newPage();
+const merrs = [];
+mob.on('pageerror', e => merrs.push(e.message));
+await mob.setViewportSize({ width: 390, height: 844 });
+await mob.goto(URL0, { waitUntil: 'load' }); await mob.waitForTimeout(1200);
+async function overflow(tag) {
+  const o = await mob.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    const offenders = [];
+    document.querySelectorAll('body *').forEach(el => {
+      if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return;
+      const r = el.getBoundingClientRect();
+      if (r.width && r.right > vw + 1) {
+        // ignore if an ancestor clips horizontally (scroll container)
+        let p = el.parentElement, clipped = false;
+        while (p && p !== document.body) { const ox = getComputedStyle(p).overflowX; if (ox === 'auto' || ox === 'scroll' || ox === 'hidden') { const pr = p.getBoundingClientRect(); if (pr.right <= vw + 1) { clipped = true; break; } } p = p.parentElement; }
+        if (!clipped) offenders.push((el.id ? '#' + el.id : el.tagName.toLowerCase() + '.' + el.className) + ' right=' + Math.round(r.right));
+      }
+    });
+    return { vw, sw: document.documentElement.scrollWidth, offenders: offenders.slice(0, 12) };
+  });
+  rec('layout', tag + ' at 390px: no page-level horizontal scroll', o.sw <= o.vw, JSON.stringify(o));
+  return o;
+}
+await overflow('Converter');
+await mob.screenshot({ path: OUT + '/m-converter.png', fullPage: true });
+await mob.click('#modeSubnet'); await mob.waitForTimeout(300);
+await mob.fill('#v6Input', '2001:db8:abcd:12:3456:789a:bcde:f012/64');
+await mob.fill('#splitCount', '4');
+await overflow('Subnet');
+await mob.screenshot({ path: OUT + '/m-subnet.png', fullPage: true });
+await mob.click('#modeCrypto'); await mob.waitForTimeout(300);
+await mob.click('#pqGenBtn');
+await overflow('Crypto & Steganography');
+await mob.screenshot({ path: OUT + '/m-crypto.png', fullPage: true });
+rec('layout', 'no script errors on phone page', merrs.length === 0, merrs.join(' | '));
+
+/* ---------------- Console / network ---------------- */
+const external = [...new Set(reqs.filter(u => !u.startsWith(ORIGIN) && !u.startsWith('blob:') && !u.startsWith('data:')).map(u => new URL(u).host))];
+rec('network', 'only Google Fonts hosts contacted', external.every(h => h === 'fonts.googleapis.com' || h === 'fonts.gstatic.com'), external.join(', '));
+rec('console', 'no console errors or warnings', errs.length === 0, errs.slice(0, 8).join(' | '));
+
+await b.close();
+const fails = results.filter(r => !r.ok);
+console.log(`\nTOTAL ${results.length}  PASS ${results.length - fails.length}  FAIL ${fails.length}`);
+fs.writeFileSync(OUT + '/results.json', JSON.stringify(results, null, 1));
+if (fails.length) {
+  for (const f of fails) console.error('FAILED [' + f.area + '] ' + f.name + (f.detail ? ' :: ' + f.detail : ''));
+  process.exit(1);
+}

@@ -1,7 +1,8 @@
 # ⚒️ Hexanvil
 
-**[Screenshots](#-screenshots)** · **[Quick start](#-quick-start)** · **[Security notes](#-security-notes)** · **[Licence](#-licence)**
+**[Live demo](https://domainlord-tf.github.io/Hexanvil/)** · **[Screenshots](#-screenshots)** · **[Quick start](#-quick-start)** · **[Security notes](#-security-notes)** · **[Licence](#-licence)**
 
+[![Build, test and deploy](https://github.com/DomainLord-TF/Hexanvil/actions/workflows/pages.yml/badge.svg)](https://github.com/DomainLord-TF/Hexanvil/actions/workflows/pages.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22d3ee.svg)](LICENSE)
 ![Client-side only](https://img.shields.io/badge/runs-100%25%20in%20your%20browser-7c3aed.svg)
 ![Built with Bun](https://img.shields.io/badge/built%20with-Bun-f9f1e1.svg)
@@ -10,6 +11,8 @@
 ### Convert · Calculate · Conceal
 
 *A unit converter, IPv4/IPv6 subnet calculators and crypto & steganography demos in one page, with every calculation done on your own machine.*
+
+**▶ [Try it in your browser](https://domainlord-tf.github.io/Hexanvil/)** — no install, nothing uploaded.
 
 [![Hexanvil unit converter](docs/screenshots/hero.png)](docs/screenshots/hero.png)
 
@@ -84,11 +87,35 @@ Then serve `client/dist/` with any static file server, for example:
 bunx serve client/dist
 ```
 
+### Run the checks
+
+The same browser checks that run on every push (172 of them, covering the
+converter, both subnet calculators, the crypto tools, steganography, phone
+layout and network use) can be run locally:
+
+```sh
+bun run build
+bun run serve &                          # serves client/dist/ on port 8765
+bunx playwright-core install chromium    # first time only
+bun run test
+```
+
+Screenshots and a `results.json` land in `test-results/`.
+
 > **Offline use:** the tools themselves make no network calls (the ML-KEM
 > library is bundled locally for exactly that reason), but the stylesheet
 > loads the page's fonts from Google Fonts. For a fully offline page, remove
 > the `@import` at the top of `client/src/theme.css` and the page falls back
 > to system fonts.
+
+---
+
+## 🌍 Live demo
+
+Every push to `main` is built, checked in a real browser, and, if all checks
+pass, published to GitHub Pages at
+<https://domainlord-tf.github.io/Hexanvil/>. The demo is the same static
+page as the build: everything still runs in your browser.
 
 ---
 
