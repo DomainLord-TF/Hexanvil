@@ -22,11 +22,14 @@ service from very large inputs pasted by the user.
 
 ## What this project does and does not promise
 
-- The crypto tools use standard algorithms: AES-256-GCM and PBKDF2-HMAC-SHA256
-  from the browser's own Web Crypto, and ML-KEM-768 (FIPS 203) from the
-  bundled @noble/post-quantum library.
-- Every push runs known-answer tests for AES-256-GCM, PBKDF2, HKDF and ML-KEM
-  (`tests/kat.mjs`) and the browser checks (`tests/browser-test.mjs`).
+- The crypto tools use standard algorithms: AES-256-GCM and HKDF from the
+  browser's own Web Crypto, Argon2id from the bundled @noble/hashes library,
+  and X-Wing (ML-KEM-768 + X25519) and ML-KEM-768 (FIPS 203) from the bundled
+  @noble/post-quantum library. Both libraries have had independent audits;
+  this page's own code has not.
+- Every push runs known-answer tests for AES-256-GCM, PBKDF2, HKDF, Argon2id,
+  ML-KEM and X-Wing (`tests/kat.mjs`) and the browser checks
+  (`tests/browser-test.mjs`).
 - This page has **not** had an independent security audit. Treat it as a
   well-tested demo, not a certified product.
 - JavaScript cannot reliably wipe secrets from memory, and anything you paste

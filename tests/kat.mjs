@@ -8,6 +8,13 @@
 // - ML-KEM-768: the bundled client/src/assets/mlkem.js must agree byte for byte
 //   with the reference @noble/post-quantum build for fixed seeds (keygen and
 //   encapsulation are deterministic given the seed and message).
+// - Argon2id: RFC 9106, section 5.3 (the @noble/hashes build the page bundles).
+// - X-Wing (ML-KEM-768 + X25519): the first test vector of
+//   draft-connolly-cfrg-xwing-kem-11, appendix C (the @noble/post-quantum build
+//   the page bundles). Only the start and end of the long pk/ct values are
+//   compared, plus the full 32-byte shared secret.
+import { argon2id } from '@noble/hashes/argon2.js';
+import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js';
 import { webcrypto as wc } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -77,6 +84,27 @@ check('PBKDF2-HMAC-SHA256 RFC 7914 (Password/NaCl, c=80000)', toHex(await pbkdf2
     const bad = Uint8Array.from(er.cipherText); bad[0] ^= 1;
     check(`ML-KEM-768 implicit rejection #${i + 1} (tampered ciphertext gives a different secret)`, toHex(B.decapsulate(bad, bun.secretKey)) !== toHex(er.sharedSecret));
   }
+}
+
+/* Argon2id, RFC 9106 section 5.3 */
+{
+  const tag = argon2id(new Uint8Array(32).fill(1), new Uint8Array(16).fill(2), { t: 3, m: 32, p: 4, key: new Uint8Array(8).fill(3), personalization: new Uint8Array(12).fill(4), dkLen: 32 });
+  check('Argon2id RFC 9106 5.3', toHex(tag) === '0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659', toHex(tag));
+}
+
+/* X-Wing, draft-connolly-cfrg-xwing-kem-11 appendix C, first vector */
+{
+  const kp = xwing.keygen(hex('7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26'));
+  const pk = toHex(kp.publicKey);
+  check('X-Wing keygen: 32-byte secret key is the seed', toHex(kp.secretKey) === '7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26');
+  check('X-Wing keygen: public key (1,216 bytes, start and end match)', kp.publicKey.length === 1216 &&
+    pk.startsWith('e2236b35a8c24b39b10aa1323a96a919a2ced88400633a7b07131713fc14b2b5') && pk.endsWith('859edb06eff389b27dce59844570216223593d4ba32d9abac8cd049040ef6534'));
+  const e = xwing.encapsulate(kp.publicKey, hex('3cb1eea988004b93103cfb0aeefd2a686e01fa4a58e8a3639ca8a1e3f9ae57e235b8cc873c23dc62b8d260169afa2f75ab916a58d974918835d25e6a435085b2'));
+  const ct = toHex(e.cipherText);
+  check('X-Wing encapsulate: ciphertext (1,120 bytes, start and end match)', e.cipherText.length === 1120 &&
+    ct.startsWith('b83aa828d4d62b9a83ceffe1d3d3bb1ef31264643c070c5798927e41fb07914a') && ct.endsWith('e56f17576740ce2a32fc5145030145cfb97e63e0e41d354274a079d3e6fb2e15'));
+  check('X-Wing encapsulate: shared secret', toHex(e.sharedSecret) === 'd2df0522128f09dd8e2c92b1e905c793d8f57a54c3da25861f10bf4ca613e384', toHex(e.sharedSecret));
+  check('X-Wing decapsulate: shared secret', toHex(xwing.decapsulate(e.cipherText, kp.secretKey)) === 'd2df0522128f09dd8e2c92b1e905c793d8f57a54c3da25861f10bf4ca613e384');
 }
 
 console.log(`\nKAT TOTAL ${pass + fail}  PASS ${pass}  FAIL ${fail}`);

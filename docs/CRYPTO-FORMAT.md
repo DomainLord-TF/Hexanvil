@@ -12,30 +12,64 @@ Every v2 blob starts with a 4-byte header prefix: `48 58` ("HX"), the version
 | `01` | Text encrypted with a password (Encrypt / decrypt panel) |
 | `02` | ML-KEM-768 private key protected with a password |
 | `03` | Steganography payload encrypted with a password |
-| `10` | Message sealed to an ML-KEM-768 public key |
+| `10` | Message sealed to an older ML-KEM-768 public key |
+| `11` | Message sealed to an X-Wing (ML-KEM-768 + X25519) public key |
 
 ### Password blobs (types 01, 02, 03)
 
+New blobs use Argon2id (`kdf` = `02`):
+
 ```
-"HX" | 02 | type | kdf | iterations (4 bytes) | salt (16) | iv (12) | ciphertext + tag (16)
+"HX" | 02 | type | 02 | memory in KiB (4 bytes) | passes (1) | lanes (1) | salt (16) | iv (12) | ciphertext + tag (16)
 ```
 
-- `kdf` is `01`: PBKDF2-HMAC-SHA256. New blobs use 600,000 iterations
-  (the OWASP Password Storage Cheat Sheet figure). On reading, the count must
-  be between 100,000 and 10,000,000.
-- The key is a 256-bit AES-GCM key derived from the password and salt.
-- The whole 37-byte header is the GCM additional data, so changing the type,
-  iteration count, salt or IV makes decryption fail.
+- New blobs use 65,536 KiB (64 MiB), 3 passes and 1 lane, Argon2 version
+  0x13, with a 32-byte output used as the AES-256-GCM key. That is above the
+  OWASP Password Storage Cheat Sheet minimum and matches the memory of RFC 9106's
+  second recommended setting.
+- On reading, memory must be 8,192 to 262,144 KiB, passes 1 to 10 and lanes
+  1 to 8, so a crafted blob cannot ask for gigabytes.
+- The whole 39-byte header is the GCM additional data.
 
-### Sealed messages (type 10)
+Blobs from the previous version use PBKDF2-HMAC-SHA256 (`kdf` = `01`) and
+still open:
+
+```
+"HX" | 02 | type | 01 | iterations (4 bytes) | salt (16) | iv (12) | ciphertext + tag (16)
+```
+
+- 600,000 iterations when made; on reading, the count must be between
+  100,000 and 10,000,000. The 37-byte header is the GCM additional data.
+
+In both, changing any header byte, the salt or the IV makes decryption fail.
+
+### Sealed messages, X-Wing (type 11, new keys)
+
+```
+"HX" | 02 | 11 | X-Wing ciphertext (1120) | iv (12) | ciphertext + tag (16)
+```
+
+- X-Wing is the ML-KEM-768 + X25519 hybrid of draft-connolly-cfrg-xwing-kem.
+  Public keys are 1,216 bytes and private keys are the 32-byte seed.
+- The AES-256-GCM key is HKDF-SHA256 of the X-Wing shared secret, with an
+  empty salt and the info string `hexanvil/v2 X-Wing HKDF-SHA256 AES-256-GCM`.
+- The additional data is the 4-byte header followed by the X-Wing ciphertext.
+
+### Sealed messages, ML-KEM-768 (type 10, older keys)
 
 ```
 "HX" | 02 | 10 | ML-KEM-768 ciphertext (1088) | iv (12) | ciphertext + tag (16)
 ```
 
+- Used when you seal to an older 1,184-byte ML-KEM-768 public key.
 - The AES-256-GCM key is HKDF-SHA256 of the ML-KEM shared secret, with an
   empty salt and the info string `hexanvil/v2 ML-KEM-768 HKDF-SHA256 AES-256-GCM`.
 - The additional data is the 4-byte header followed by the ML-KEM ciphertext.
+
+### Protected private keys (type 02)
+
+A password blob whose plaintext is the raw private key: 32 bytes for X-Wing
+or 2,400 bytes for ML-KEM-768.
 
 ### Steganography payload
 

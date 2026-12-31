@@ -34,6 +34,19 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+### @noble/hashes 2.5.1 and @noble/curves 2.5.2 (installed via npm, bundled into the built page)
+
+Argon2id comes from @noble/hashes, and X-Wing (ML-KEM-768 + X25519) from
+@noble/post-quantum 0.8.2, which uses @noble/curves for X25519. Bun bundles
+them into `client/dist/` at build time. All three are MIT-licensed:
+
+    noble-hashes - MIT License (c) 2022 Paul Miller (paulmillr.com)
+    noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com)
+    noble-post-quantum - MIT License (c) 2024 Paul Miller (paulmillr.com)
+
+The full licence text is the same MIT text shown above, with these copyright
+lines, and ships inside each package.
+
 ## Installed via npm (not bundled)
 
 Installed dependencies are fetched by `bun install` and are not part of this
@@ -43,6 +56,8 @@ repository; their licence texts ship inside each package.
 |---|---|---|
 | react | 19.2.5 | MIT |
 | react-dom | 19.2.5 | MIT |
+| @noble/hashes | 2.5.1 | MIT |
+| @noble/post-quantum | 0.8.2 | MIT |
 | @types/react (dev) | 19.2.14 | MIT |
 | @types/react-dom (dev) | 19.2.3 | MIT |
 | typescript (dev) | 5.6.3 | Apache-2.0 |

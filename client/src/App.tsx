@@ -9,6 +9,7 @@
 
 import { useEffect } from "react";
 import "./assets/mlkem.js";
+import "./cryptoLibs";
 import { initHexanvil } from "./legacy.js";
 import { PAGE_HTML } from "./pageHtml";
 

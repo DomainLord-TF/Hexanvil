@@ -33,7 +33,7 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Known-answer tests (AES-GCM, PBKDF2, HKDF, ML-KEM)
+      - name: Known-answer tests (AES-GCM, PBKDF2, HKDF, Argon2id, ML-KEM, X-Wing)
         run: node tests/kat.mjs
 
       - name: Install Chromium for the browser checks

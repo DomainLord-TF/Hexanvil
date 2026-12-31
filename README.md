@@ -34,12 +34,12 @@ already used by many unrelated projects. There is no server component.
   host-route handling, split tables) and IPv6 (complete address math, type
   classification, ip6.arpa reverse names, split tables).
 - 🔐 **Crypto & steganography demos**, all run locally in your browser:
-  - AES-256-GCM encryption with PBKDF2 key derivation (600,000 iterations,
-    SHA-256), output as a self-contained base64 blob whose version header is
-    bound into the integrity check.
-  - ML-KEM-768 (FIPS 203) post-quantum key encapsulation, hybrid sealing with
-    an HKDF-derived AES-256-GCM key, and optional password protection for the
-    private key.
+  - AES-256-GCM encryption with Argon2id key derivation (64 MiB, 3 passes),
+    output as a self-contained base64 blob whose version header is bound into
+    the integrity check.
+  - X-Wing post-quantum sealing (ML-KEM-768 from FIPS 203 plus X25519), with an
+    HKDF-derived AES-256-GCM key and optional password protection for the
+    private key. Older ML-KEM-768 keys still work.
   - TC-9, a small experimental playground cipher, included for learning.
   - LSB image steganography, PNG output only, with a live capacity readout.
 
@@ -63,7 +63,7 @@ already used by many unrelated projects. There is no server component.
 
 | | | |
 |:---:|:---:|:---:|
-| [![AES-256-GCM](docs/screenshots/crypto-aes.png)](docs/screenshots/crypto-aes.png)<br>**Password encryption**<br>AES-256-GCM with a PBKDF2-derived key, as one base64 blob. | [![ML-KEM-768](docs/screenshots/crypto-mlkem.png)](docs/screenshots/crypto-mlkem.png)<br>**Post-quantum sealing**<br>ML-KEM-768 keypair, then a message sealed to the public key. | [![TC-9](docs/screenshots/crypto-tc9.png)](docs/screenshots/crypto-tc9.png)<br>**TC-9 playground**<br>A teaching cipher to experiment with. Not for real data. |
+| [![AES-256-GCM](docs/screenshots/crypto-aes.png)](docs/screenshots/crypto-aes.png)<br>**Password encryption**<br>AES-256-GCM with an Argon2id-derived key, as one base64 blob. | [![X-Wing](docs/screenshots/crypto-mlkem.png)](docs/screenshots/crypto-mlkem.png)<br>**Post-quantum sealing**<br>X-Wing (ML-KEM-768 + X25519) keypair, then a message sealed to the public key. | [![TC-9](docs/screenshots/crypto-tc9.png)](docs/screenshots/crypto-tc9.png)<br>**TC-9 playground**<br>A teaching cipher to experiment with. Not for real data. |
 | [![Steganography](docs/screenshots/steganography.png)](docs/screenshots/steganography.png)<br>**Steganography**<br>Hide text in a PNG or JPG cover, optionally encrypted first; download the PNG. | | |
 
 ### On a phone
@@ -105,8 +105,8 @@ bun run test
 
 Screenshots and a `results.json` land in `test-results/`.
 
-> **Offline use:** the tools themselves make no network calls (the ML-KEM
-> library is bundled locally for exactly that reason), but the stylesheet
+> **Offline use:** the tools themselves make no network calls (the X-Wing, ML-KEM
+> and Argon2id code is bundled locally for exactly that reason), but the stylesheet
 > loads the page's fonts from Google Fonts. For a fully offline page, remove
 > the `@import` at the top of `client/src/theme.css` and the page falls back
 > to system fonts.
@@ -139,11 +139,12 @@ Steganography tabs.
 > **Read before trusting the crypto tab.**
 
 - **TC-9 is a teaching/playground cipher. Do not protect real data with it.**
-- The AES-256-GCM and ML-KEM-768 tools use standard algorithms, and every
-  change runs known-answer tests against published vectors (`tests/kat.mjs`).
+- The AES-256-GCM, Argon2id, ML-KEM-768 and X-Wing tools use standard
+  algorithms, and every change runs known-answer tests against published
+  vectors (`tests/kat.mjs`).
   They have not had an independent audit and carry no security guarantee.
 - The blob formats are documented in [docs/CRYPTO-FORMAT.md](docs/CRYPTO-FORMAT.md).
-  Blobs from older versions (210,000 iterations, no header) still open.
+  Blobs from older versions (PBKDF2, with or without a header) still open.
 - Found a security problem? See [SECURITY.md](SECURITY.md).
 - Steganography hides data inside an image; it does not encrypt it. Combine
   it with encryption first if the content matters.

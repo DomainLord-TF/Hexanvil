@@ -1,11 +1,12 @@
 {
   "dependencies": {
+    "@noble/hashes": "2.5.1",
+    "@noble/post-quantum": "0.8.2",
     "react": "19.2.5",
     "react-dom": "19.2.5"
   },
-  "description": "Hexanvil \u2014 a client-side multi-tool utility: unit converter (17 categories), IPv4/IPv6 subnet calculators, and browser crypto & steganography demos (AES-256-GCM, ML-KEM-768, TC-9 playground cipher, LSB steganography). Everything runs locally in the browser.",
+  "description": "Hexanvil — a client-side multi-tool utility: unit converter (17 categories), IPv4/IPv6 subnet calculators, and browser crypto & steganography demos (AES-256-GCM, ML-KEM-768, TC-9 playground cipher, LSB steganography). Everything runs locally in the browser.",
   "devDependencies": {
-    "@noble/post-quantum": "0.8.2",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "jpeg-js": "0.4.4",

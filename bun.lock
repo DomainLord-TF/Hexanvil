@@ -5,11 +5,12 @@
     "": {
       "name": "hexanvil",
       "dependencies": {
+        "@noble/hashes": "2.5.1",
+        "@noble/post-quantum": "0.8.2",
         "react": "19.2.5",
         "react-dom": "19.2.5",
       },
       "devDependencies": {
-        "@noble/post-quantum": "0.8.2",
         "@types/react": "19.2.14",
         "@types/react-dom": "19.2.3",
         "jpeg-js": "0.4.4",
