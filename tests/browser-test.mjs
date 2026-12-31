@@ -479,6 +479,53 @@ rec('steg', 'tiny 2x2 cover refused cleanly', /can only hold/.test(await errOf('
 await pg.setInputFiles('#stegFile', { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') }); await pg.waitForTimeout(500);
 rec('steg', 'non-image file refused', /could not be read as an image/.test(await errOf('stegErr')), await errOf('stegErr'));
 
+/* ---------------- Network planning tools ---------------- */
+await pg.click('#modeSubnet'); await pg.waitForTimeout(200);
+const rowsOf = (id) => pg.$$eval('#' + id + ' tr', trs => trs.map(tr => [...tr.children].map(td => td.textContent)));
+const errVis = (id) => pg.$eval('#' + id, el => el.hidden ? '' : el.textContent);
+let nrows = await rowsOf('vlsmBody');
+rec('vlsm', 'default plan: 4 subnets, largest first', JSON.stringify(nrows.map(r => [r[0], r[2], r[5]])) === JSON.stringify([['Engineering', '10.0.0.0/25', '126'], ['Sales', '10.0.0.128/26', '62'], ['Guest Wi-Fi', '10.0.0.192/27', '30'], ['WAN link', '10.0.0.224/30', '2']]), JSON.stringify(nrows));
+rec('vlsm', 'usable range and broadcast', nrows[0][3] === '10.0.0.1 – 10.0.0.126' && nrows[0][4] === '10.0.0.127', nrows[0].join(' | '));
+rec('vlsm', 'summary counts used addresses', /228 of 256 addresses in 10\.0\.0\.0\/24/.test(await T('vlsmSummary')), await T('vlsmSummary'));
+rec('vlsm', 'free space listed', (await T('vlsmFree')) === 'Still free: 10.0.0.228/30, 10.0.0.232/29, 10.0.0.240/28.', await T('vlsmFree'));
+await pg.fill('#vlsmNeeds', 'WAN 2\nLoopback 1');
+nrows = await rowsOf('vlsmBody');
+rec('vlsm', 'default sizes 1 and 2 hosts as /30', nrows.map(r => r[2]).join() === '10.0.0.0/30,10.0.0.4/30', nrows.map(r => r[2]).join());
+await pg.check('#vlsmP2p');
+nrows = await rowsOf('vlsmBody');
+rec('vlsm', 'RFC 3021 option gives /31 and /32', nrows.map(r => r[2] + ' ' + r[5]).join() === '10.0.0.0/31 2,10.0.0.2/32 1', nrows.map(r => r[2] + ' ' + r[5]).join());
+await pg.uncheck('#vlsmP2p');
+await pg.fill('#vlsmNeeds', 'A 200\nB 100');
+rec('vlsm', 'too much demand gives a plain error', /need 384 addresses, but the \/24 base network has 256\. B is the first/.test(await errVis('vlsmErr')) && (await rowsOf('vlsmBody')).length === 0, await errVis('vlsmErr'));
+await pg.fill('#vlsmNeeds', 'A 10\nbanana split');
+rec('vlsm', 'bad line named', /^Line 2 \(banana split\)/.test(await errVis('vlsmErr')), await errVis('vlsmErr'));
+await pg.fill('#vlsmBase', 'nonsense');
+rec('vlsm', 'bad base network', /base network as a CIDR block/.test(await errVis('vlsmErr')), await errVis('vlsmErr'));
+await pg.fill('#vlsmBase', '2001:db8:abcd::/48'); await pg.fill('#vlsmNeeds', 'Users 500\nServers /60\nLink /127');
+nrows = await rowsOf('vlsmBody');
+rec('vlsm', 'IPv6 plan', JSON.stringify(nrows.map(r => [r[0], r[2]])) === JSON.stringify([['Servers', '2001:db8:abcd::/60'], ['Users', '2001:db8:abcd:10::/64'], ['Link', '2001:db8:abcd:11::/127']]) && (await T('vlsmBcastTh')) === 'Last address' && (await errVis('vlsmErr')) === '', JSON.stringify(nrows));
+await pg.fill('#vlsmBase', '10.0.0.77/24'); await pg.fill('#vlsmNeeds', 'Sales 50');
+rec('vlsm', 'base with host bits rounded and noted', (await rowsOf('vlsmBody'))[0][2] === '10.0.0.0/26' && /rounded down to 10\.0\.0\.0\/24/.test(await T('vlsmSummary')), await T('vlsmSummary'));
+
+const mergeOut = () => pg.$eval('#mergeOut', el => el.value);
+rec('merge', 'default sample merges to 7 blocks', (await mergeOut()) === '10.0.0.5/32\n10.0.0.6/31\n10.0.0.8/29\n10.0.0.16/30\n10.0.0.20/32\n192.168.0.0/22\n2001:db8::/48', await mergeOut());
+rec('merge', 'summary', /^6 entries merged into 7 blocks, covering 1,040 IPv4 addresses and 1,208,925,819,614,629,174,706,176 IPv6 addresses/.test(await T('mergeSummary')), await T('mergeSummary'));
+await pg.fill('#mergeIn', '10.0.0.5/24\nfoo\n10.0.1.0/24 # second half');
+rec('merge', 'bad lines and host bits reported, rest merged', (await mergeOut()) === '10.0.0.0/23' && /Line 2 \(foo\)/.test(await errVis('mergeErr')) && /Line 1 had host bits set/.test(await errVis('mergeErr')), (await mergeOut()) + ' :: ' + (await errVis('mergeErr')));
+await pg.fill('#mergeIn', '0.0.0.0 - 255.255.255.255\n::/0');
+rec('merge', 'whole address spaces', (await mergeOut()) === '0.0.0.0/0\n::/0', await mergeOut());
+await pg.fill('#mergeIn', '1.1.1.1\n'.repeat(1001));
+rec('merge', '1,000-line cap', /Up to 1000 lines/.test(await errVis('mergeErr')) && (await mergeOut()) === '', await errVis('mergeErr'));
+
+nrows = await rowsOf('ovBody');
+rec('overlap', 'default sample: 3 overlaps', nrows.length === 3 && nrows[0][1] === 'HQ LAN (10.1.0.0/16)' && nrows[0][3] === 'First contains the second' && nrows[2][3] === 'Partly overlap' && nrows[2][4] === '512', JSON.stringify(nrows));
+rec('overlap', 'summary flags overlaps', (await T('ovSummary')) === '3 overlaps found among 5 networks.' && (await pg.$eval('#ovSummary', el => el.className)).includes('ov-bad'), await T('ovSummary'));
+await pg.fill('#ovIn', 'A 10.0.0.0/24\nB 10.0.1.0/24\nC 2001:db8::/33\nD 2001:db8:8000::/33');
+rec('overlap', 'clean plan says no overlaps', (await T('ovSummary')) === 'No overlaps among 4 networks.' && (await rowsOf('ovBody')).length === 0 && (await pg.$eval('#ovSummary', el => el.className)).includes('ov-ok'), await T('ovSummary'));
+await pg.fill('#ovIn', 'Small 10.0.0.0/25\nBig 10.0.0.0/24\nCopy 10.0.0.0/25');
+nrows = await rowsOf('ovBody');
+rec('overlap', 'containment direction and duplicates', JSON.stringify(nrows.map(r => [r[1], r[2], r[3]])) === JSON.stringify([['Small (10.0.0.0/25)', 'Big (10.0.0.0/24)', 'Second contains the first'], ['Small (10.0.0.0/25)', 'Copy (10.0.0.0/25)', 'Same addresses'], ['Big (10.0.0.0/24)', 'Copy (10.0.0.0/25)', 'First contains the second']]), JSON.stringify(nrows));
+
 /* ---------------- Layout at phone width ---------------- */
 const mob = await ctx.newPage();
 const merrs = [];
@@ -509,6 +556,8 @@ await mob.screenshot({ path: OUT + '/m-converter.png', fullPage: true });
 await mob.click('#modeSubnet'); await mob.waitForTimeout(300);
 await mob.fill('#v6Input', '2001:db8:abcd:12:3456:789a:bcde:f012/64');
 await mob.fill('#splitCount', '4');
+await mob.fill('#vlsmBase', '2001:db8:abcd::/48'); await mob.fill('#vlsmNeeds', 'Users 500\nServers /60');
+await mob.fill('#ovIn', 'Data centre 2001:db8:abcd:1234::/64\nOverlay 2001:db8:abcd:1234:8000::/65');
 await overflow('Subnet');
 await mob.screenshot({ path: OUT + '/m-subnet.png', fullPage: true });
 await mob.click('#modeCrypto'); await mob.waitForTimeout(300);

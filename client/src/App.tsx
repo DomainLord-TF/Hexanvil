@@ -11,11 +11,13 @@ import { useEffect } from "react";
 import "./assets/mlkem.js";
 import "./cryptoLibs";
 import { initHexanvil } from "./legacy.js";
+import { initNetTools } from "./netToolsUI.js";
 import { PAGE_HTML } from "./pageHtml";
 
 export function App() {
   useEffect(() => {
     initHexanvil();
+    initNetTools();
   }, []);
 
   return <div dangerouslySetInnerHTML={{ __html: PAGE_HTML }} />;

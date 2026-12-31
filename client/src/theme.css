@@ -275,3 +275,10 @@ footer p { margin: 0 0 6px; }
 @media (prefers-reduced-motion: reduce) {
   .swap-btn svg { transition: none; }
 }
+
+/* Network planning tools */
+.check-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 6px; font-size: 0.88rem; color: var(--muted); cursor: pointer; }
+.check-row input { width: 18px; height: 18px; accent-color: var(--cyan); }
+.au-note.ov-ok { color: var(--good); }
+.au-note.ov-bad { color: #fbbf24; }
+.crypto-field textarea.net-list { min-height: 9.4rem; }

@@ -36,6 +36,9 @@ jobs:
       - name: Known-answer tests (AES-GCM, PBKDF2, HKDF, Argon2id, ML-KEM, X-Wing)
         run: node tests/kat.mjs
 
+      - name: Network tool tests (VLSM, merging, overlaps)
+        run: node tests/net.mjs
+
       - name: Install Chromium for the browser checks
         run: bunx playwright-core install --with-deps chromium
 

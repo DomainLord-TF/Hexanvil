@@ -33,6 +33,11 @@ already used by many unrelated projects. There is no server component.
 - 🌐 **Subnet calculators:** full IPv4 (CIDR/mask sync, /31 RFC 3021 and /32
   host-route handling, split tables) and IPv6 (complete address math, type
   classification, ip6.arpa reverse names, split tables).
+- 🗺️ **Network planning:** a VLSM planner that sizes and places subnets
+  inside a base network (IPv4 or IPv6, optional RFC 3021 /31 links), a range
+  merger that turns networks and address ranges into the fewest CIDR blocks,
+  and an overlap checker that lists every pair of networks that share
+  addresses.
 - 🔐 **Crypto & steganography demos**, all run locally in your browser:
   - AES-256-GCM encryption with Argon2id key derivation (64 MiB, 3 passes),
     output as a self-contained base64 blob whose version header is bound into
@@ -58,6 +63,12 @@ already used by many unrelated projects. There is no server component.
 | | | |
 |:---:|:---:|:---:|
 | [![IPv4 calculator](docs/screenshots/subnet-ipv4.png)](docs/screenshots/subnet-ipv4.png)<br>**IPv4 calculator**<br>Network, broadcast, masks, host range, class, address type and a binary view. | [![IPv4 split](docs/screenshots/subnet-ipv4-split.png)](docs/screenshots/subnet-ipv4-split.png)<br>**Subnet splitting**<br>Split by count or by new prefix, with a row per subnet. | [![IPv6 calculator](docs/screenshots/subnet-ipv6.png)](docs/screenshots/subnet-ipv6.png)<br>**IPv6 calculator**<br>RFC 5952 compression, expanded form, type, /64 count and ip6.arpa name. |
+
+### Network planning
+
+| | | |
+|:---:|:---:|:---:|
+| [![VLSM planner](docs/screenshots/network-vlsm.png)](docs/screenshots/network-vlsm.png)<br>**VLSM planner**<br>Name each subnet and its host count; largest blocks go first, with free space listed. | [![Merge ranges](docs/screenshots/network-merge.png)](docs/screenshots/network-merge.png)<br>**Merge into CIDR blocks**<br>Networks and ranges, IPv4 and IPv6 mixed, summarised into the fewest blocks. | [![Overlap checker](docs/screenshots/network-overlap.png)](docs/screenshots/network-overlap.png)<br>**Overlap checker**<br>Every pair that shares addresses, which contains which, and how many are shared. |
 
 ### Crypto & steganography
 
@@ -92,9 +103,11 @@ bunx serve client/dist
 
 ### Run the checks
 
-The same browser checks that run on every push (175 of them, covering the
-converter, both subnet calculators, the crypto tools, steganography, phone
-layout and network use) can be run locally:
+The same checks that run on every push can be run locally: 30 known-answer
+tests for the crypto, 52 unit and property tests for the network planning
+tools, and 212 browser checks covering the converter, the subnet calculators,
+the network planning tools, the crypto tools, steganography, phone layout and
+network use:
 
 ```sh
 bun run build
