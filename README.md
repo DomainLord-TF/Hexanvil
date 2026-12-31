@@ -1,6 +1,8 @@
 # ⚒️ Hexanvil
 
-**[Live demo](https://domainlord-tf.github.io/Hexanvil/)** · **[Screenshots](#-screenshots)** · **[Quick start](#-quick-start)** · **[Security notes](#-security-notes)** · **[Licence](#-licence)**
+<img src="client/public/icons/icon-192.png" alt="Hexanvil app icon" width="96" height="96">
+
+**[Live demo](https://domainlord-tf.github.io/Hexanvil/)** · **[Install the app](#-install-on-your-phone-or-computer)** · **[Screenshots](#-screenshots)** · **[Quick start](#-quick-start)** · **[Security notes](#-security-notes)** · **[Licence](#-licence)**
 
 [![Build, test and deploy](https://github.com/DomainLord-TF/Hexanvil/actions/workflows/pages.yml/badge.svg)](https://github.com/DomainLord-TF/Hexanvil/actions/workflows/pages.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22d3ee.svg)](LICENSE)
@@ -38,6 +40,8 @@ already used by many unrelated projects. There is no server component.
   merger that turns networks and address ranges into the fewest CIDR blocks,
   and an overlap checker that lists every pair of networks that share
   addresses.
+- 📲 **Installable app:** add it to the home screen on iPhone or Android, or
+  install it on a computer; it then works fully offline.
 - 🔐 **Crypto & steganography demos**, all run locally in your browser:
   - AES-256-GCM encryption with Argon2id key derivation (64 MiB, 3 passes),
     output as a self-contained base64 blob whose version header is bound into
@@ -115,9 +119,10 @@ bunx serve client/dist
 
 The same checks that run on every push can be run locally: 70 known-answer
 tests for the crypto, 24 crypto tool tests cross-checked against OpenSSL, 52
-unit and property tests for the network planning tools, and 276 browser checks
+unit and property tests for the network planning tools, and 292 browser checks
 covering the converter, the subnet calculators, the network planning tools,
-the crypto tools, steganography, phone layout and network use:
+the crypto tools, steganography, phone layout, the installable app and
+offline use, and network use:
 
 ```sh
 bun run build
@@ -142,6 +147,27 @@ Every push to `main` is built, checked in a real browser, and, if all checks
 pass, published to GitHub Pages at
 <https://domainlord-tf.github.io/Hexanvil/>. The demo is the same static
 page as the build: everything still runs in your browser.
+
+---
+
+## 📲 Install on your phone or computer
+
+Hexanvil is an installable web app. Once installed it opens in its own
+window, has its own icon, and works with no internet connection: every file
+of the page is saved on your device the first time you open it. Nothing goes
+through an app store.
+
+- **iPhone or iPad:** open the [live demo](https://domainlord-tf.github.io/Hexanvil/)
+  in Safari, tap the **Share** button, then **Add to Home Screen**.
+- **Android:** open the live demo in Chrome, then tap **Install Hexanvil** on
+  the page, or **⋮ → Add to Home screen**.
+- **Windows, macOS, Linux, ChromeOS:** open the live demo in Chrome or Edge
+  and click **Install Hexanvil** on the page, or the install icon in the
+  address bar.
+
+When a new version is published, the app shows a small "A new version is
+ready" note with a Reload button, so a reload never surprises you while you
+are typing. The page footer says when it is saved for offline use.
 
 ---
 

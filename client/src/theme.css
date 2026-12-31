@@ -297,3 +297,12 @@ footer p { margin: 0 0 6px; }
 .check-grid .wide { grid-column: 1 / -1; }
 .hash-table td:first-child { white-space: nowrap; }
 #sigLockNote, #pqLockNote { margin: 0 0 14px; }
+
+/* Home-screen app */
+.update-toast {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: max(16px, env(safe-area-inset-bottom, 0px)); z-index: 50;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: min(560px, calc(100vw - 24px));
+  padding: 12px 14px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--cyan-dim);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); color: var(--text); font-size: 0.9rem;
+}
+.update-toast span { flex: 1 1 220px; }

@@ -13,6 +13,7 @@ import "./cryptoLibs";
 import { initHexanvil } from "./legacy.js";
 import { initNetTools } from "./netToolsUI.js";
 import { initCryptoTools } from "./cryptoToolsUI.js";
+import { initPwa } from "./pwa";
 import { PAGE_HTML } from "./pageHtml";
 
 export function App() {
@@ -20,6 +21,7 @@ export function App() {
     initHexanvil();
     initNetTools();
     initCryptoTools();
+    initPwa();
   }, []);
 
   return <div dangerouslySetInnerHTML={{ __html: PAGE_HTML }} />;

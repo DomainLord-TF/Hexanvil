@@ -773,6 +773,57 @@ await overflow('Crypto & Steganography');
 await mob.screenshot({ path: OUT + '/m-crypto.png', fullPage: true });
 rec('layout', 'no script errors on phone page', merrs.length === 0, merrs.join(' | '));
 
+/* ---------------- Home-screen app (PWA) and offline use ---------------- */
+{
+  const dist = new URL('../client/dist/', import.meta.url).pathname;
+  const walk = (d, base = '') => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(d + '/' + e.name, base + e.name + '/') : [base + e.name]);
+  const built = walk(dist.replace(/\/$/, '')).filter(f => f !== 'sw.js' && !f.endsWith('.svg')).sort();
+  const pctx = await b.newContext({ serviceWorkers: 'allow' });
+  const pp = await pctx.newPage();
+  const perrs = [];
+  pp.on('pageerror', e => perrs.push(e.message));
+  await pp.goto(URL0, { waitUntil: 'load' });
+  const ready = await pp.evaluate(() => Promise.race([navigator.serviceWorker.ready.then(r => !!r.active), new Promise(r => setTimeout(() => r(false), 15000))]));
+  rec('pwa', 'service worker installs and activates', ready);
+  await pp.reload({ waitUntil: 'load' }); await pp.waitForTimeout(800);
+  rec('pwa', 'page is controlled by the service worker after a reload', await pp.evaluate(() => !!navigator.serviceWorker.controller));
+  const cached = await pp.evaluate(async () => { const keys = await caches.keys(); const k = keys.find(n => /^hexanvil-[0-9a-f]{16}$/.test(n)); if (!k) return null; const c = await caches.open(k); return (await c.keys()).map(r => new URL(r.url).pathname.replace(/^\//, '')).sort(); });
+  rec('pwa', 'every built file is precached (' + built.length + ' files)', !!cached && built.every(f => cached.includes(f)) && cached.includes(''), JSON.stringify({ built, cached }));
+  const head = await pp.evaluate(() => ({ manifest: document.querySelector('link[rel=manifest]')?.getAttribute('href'), theme: document.querySelector('meta[name=theme-color]')?.content, apple: document.querySelector('link[rel=apple-touch-icon]')?.getAttribute('href'), title: document.querySelector('meta[name=apple-mobile-web-app-title]')?.content }));
+  rec('pwa', 'head has the manifest, theme colour and iPhone icon and title', head.manifest === './manifest.webmanifest' && head.theme === '#050914' && head.apple === './icons/apple-touch-icon.png' && head.title === 'Hexanvil', JSON.stringify(head));
+  const man = await pp.evaluate(async () => (await fetch('./manifest.webmanifest')).json());
+  rec('pwa', 'manifest: name, standalone, relative start and scope for GitHub Pages', man.name === 'Hexanvil' && man.display === 'standalone' && man.start_url === './' && man.scope === './' && man.background_color === '#050914', JSON.stringify(man));
+  const sizes = await pp.evaluate(async (icons) => Promise.all(icons.map(i => new Promise(res => { const im = new Image(); im.onload = () => res(i.sizes + ' ' + im.naturalWidth + 'x' + im.naturalHeight + ' ' + i.purpose); im.onerror = () => res('error ' + i.src); im.src = i.src; }))), man.icons);
+  rec('pwa', 'manifest icons load at their stated sizes, one maskable', sizes.every(s => { const [st, got] = s.split(' '); return st === got; }) && sizes.some(s => s.endsWith('maskable')) && sizes.some(s => s.startsWith('192x192')) && sizes.some(s => s.startsWith('512x512 512x512 any')), sizes.join(' | '));
+  const apple = await pp.evaluate(() => new Promise(res => { const im = new Image(); im.onload = () => res(im.naturalWidth + 'x' + im.naturalHeight); im.onerror = () => res('error'); im.src = './icons/apple-touch-icon.png'; }));
+  rec('pwa', 'iPhone home-screen icon is 180x180', apple === '180x180', String(apple));
+  for (let i = 0; i < 30; i++) { if (await pp.$eval('#offlineStatus', e => !e.hidden)) break; await pp.waitForTimeout(100); }
+  rec('pwa', 'page says it now works offline', /works offline/.test(await pp.$eval('#offlineStatus', e => e.hidden ? '' : e.textContent)));
+  rec('pwa', 'install panel stays hidden until the browser offers installing', await pp.$eval('#installBox', e => e.hidden));
+  // offline
+  await pctx.setOffline(true);
+  await pp.reload({ waitUntil: 'load' }); await pp.waitForTimeout(800);
+  rec('pwa', 'offline: page loads from the cache', (await pp.title()) === 'Hexanvil' && !!(await pp.$('#modeCrypto')));
+  await pp.locator('#cats .cat-btn').nth(0).click(); await pp.selectOption('#fromUnit', 'mi'); await pp.selectOption('#toUnit', 'km'); await pp.fill('#fromVal', '1');
+  rec('pwa', 'offline: converter works', (await pp.inputValue('#toVal')).startsWith('1.609344'), await pp.inputValue('#toVal'));
+  await pp.click('#modeSubnet'); await pp.fill('#vlsmBase', '10.0.0.0/24'); await pp.fill('#vlsmNeeds', 'A 50');
+  rec('pwa', 'offline: VLSM planner works', (await pp.$$eval('#vlsmBody tr', t => t.length)) === 1);
+  await pp.click('#modeCrypto');
+  await pp.fill('#aesText', 'offline secret'); await pp.fill('#aesPass', 'correct horse battery'); await pp.click('#aesEncBtn');
+  for (let i = 0; i < 60; i++) { if (await pp.inputValue('#aesOut')) break; await pp.waitForTimeout(100); }
+  const offBlob = await pp.inputValue('#aesOut');
+  rec('pwa', 'offline: Argon2id encryption works', offBlob.startsWith('SFgC'), offBlob.slice(0, 12));
+  await pp.selectOption('#sigAlg', 'ML-DSA-65'); await pp.click('#sigGenBtn'); await pp.fill('#sigMsg', 'offline'); await pp.click('#sigSignBtn'); await pp.waitForTimeout(400); await pp.click('#sigVerifyBtn');
+  rec('pwa', 'offline: ML-DSA-65 signing works', /^Valid /.test(await pp.$eval('#sigOk', e => e.textContent)));
+  rec('pwa', 'offline: no script errors', perrs.length === 0, perrs.join(' | '));
+  await pctx.setOffline(false);
+  // the generated worker lists exactly the built files
+  const swText = fs.readFileSync(dist + 'sw.js', 'utf8');
+  const listed = JSON.parse(swText.match(/const PRECACHE = (\[.*\]);/)[1]);
+  rec('pwa', 'service worker precache list matches the build', JSON.stringify(listed) === JSON.stringify(['./', ...built.map(f => './' + f)]) && /const VERSION = "[0-9a-f]{16}"/.test(swText));
+  await pctx.close();
+}
+
 /* ---------------- Console / network ---------------- */
 const external = [...new Set(reqs.filter(u => !u.startsWith(ORIGIN) && !u.startsWith('blob:') && !u.startsWith('data:')).map(u => new URL(u).host))];
 rec('network', 'only Google Fonts hosts contacted', external.every(h => h === 'fonts.googleapis.com' || h === 'fonts.gstatic.com'), external.join(', '));

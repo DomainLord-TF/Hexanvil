@@ -74,3 +74,9 @@ PBKDF2 — a platform API provided by the browser, with no licence burden.
 NIST's ACVP-Server repository (github.com/usnistgov/ACVP-Server). Those files
 are a work of the US government and are not subject to copyright in the
 United States.
+
+## App icon
+
+The Hexanvil icon (`client/public/icons/icon.svg` and the PNGs made from it by
+`scripts/make-icons.mjs`) was drawn for this project and is covered by the
+project's MIT licence.
