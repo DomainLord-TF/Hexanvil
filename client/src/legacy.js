@@ -1,9 +1,9 @@
-// Original OmniForge page script, extracted verbatim from the static page
+// Original Hexanvil page script, extracted verbatim from the static page
 // (slug conversion-space) and wrapped so React can run it once after mount.
 // It wires every control by id against the markup in pageHtml.ts.
-export function initOmniForge() {
-  if (window.__omniforgeInit) return;
-  window.__omniforgeInit = true;
+export function initHexanvil() {
+  if (window.__hexanvilInit) return;
+  window.__hexanvilInit = true;
       "use strict";
 
       /* Factors are "how many base units in one of this unit".

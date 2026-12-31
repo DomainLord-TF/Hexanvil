@@ -1,4 +1,4 @@
-# ⚒️ OmniForge Toolkit
+# ⚒️ Hexanvil
 
 **[Screenshots](#-screenshots)** · **[Quick start](#-quick-start)** · **[Security notes](#-security-notes)** · **[Licence](#-licence)**
 
@@ -11,12 +11,11 @@
 
 *A unit converter, IPv4/IPv6 subnet calculators and crypto & steganography demos in one page, with every calculation done on your own machine.*
 
-[![OmniForge unit converter](docs/screenshots/hero.png)](docs/screenshots/hero.png)
+[![Hexanvil unit converter](docs/screenshots/hero.png)](docs/screenshots/hero.png)
 
-OmniForge began as a personal in-app toolkit. This repository is its public,
-client-side edition, published under a distinct name because "OmniForge" alone
-is already used by several unrelated projects. (The in-app title stays
-"OmniForge"; only the repo name differs.) There is no server component.
+Hexanvil began as a personal in-app toolkit, first called OmniForge. This
+repository is its public, client-side edition, renamed because "OmniForge" is
+already used by many unrelated projects. There is no server component.
 
 ---
 

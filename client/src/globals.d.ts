@@ -1,5 +1,5 @@
 declare module "*.css";
 declare module "*.js" {
-  const initOmniForge: () => void;
-  export { initOmniForge };
+  const initHexanvil: () => void;
+  export { initHexanvil };
 }
