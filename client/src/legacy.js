@@ -985,6 +985,7 @@ export function initHexanvil() {
       var xEls = {};
       ["aesText","aesPass","aesOut","aesErr","aesEncBtn","aesDecBtn","aesCopyBtn",
        "pqPub","pqPriv","pqText","pqOut","pqErr","pqGenBtn","pqEncBtn","pqDecBtn","pqCopyBtn","pqPubCopy","pqPrivCopy",
+       "pqKeyPass","pqLockBtn","pqLockNote","aesPassHint","pqKeyPassHint","stegPassHint",
        "toyText","toyPass","toyOut","toyErr","toyEncBtn","toyDecBtn","toyCopyBtn",
        "stegFile","stegMsg","stegPass","stegCap","stegHideBtn","stegErr","stegOk","stegResult",
        "stegFile2","stegPass2","stegReadBtn","stegReadErr","stegOut","stegCopyBtn"
@@ -1026,42 +1027,92 @@ export function initHexanvil() {
       var TE = new TextEncoder(), TD = new TextDecoder();
       function utf8DecodeStrict(bytes) { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
 
-      /* ---- Shared AES-256-GCM helpers ---- */
-      var PBKDF2_ITERS = 210000;
-      function deriveKeyFromPassword(password, salt) {
+      /* ---- Shared AES-256-GCM helpers ----
+         Format v2 (current), see docs/CRYPTO-FORMAT.md:
+           password blob: "HX" | 0x02 | type | kdf=0x01 | iterations (u32 BE) | salt(16) | iv(12) | AES-256-GCM ciphertext+tag
+           The whole header (everything before the ciphertext) is bound as GCM additional data,
+           so changing the version, type, iteration count, salt or IV makes decryption fail.
+         Format v1 (legacy, read-only): salt(16) | iv(12) | ciphertext, PBKDF2 210,000 iterations, no header. */
+      var PBKDF2_ITERS = 600000;          /* OWASP Password Storage Cheat Sheet, PBKDF2-HMAC-SHA256 */
+      var PBKDF2_ITERS_LEGACY = 210000;   /* v1 blobs */
+      var PBKDF2_ITERS_MIN = 100000, PBKDF2_ITERS_MAX = 10000000; /* sanity bounds on a v2 header */
+      var FMT_MAGIC0 = 0x48, FMT_MAGIC1 = 0x58, FMT_V2 = 0x02; /* "HX", version 2 */
+      var TYPE_TEXT = 0x01, TYPE_KEY = 0x02, TYPE_STEG = 0x03, TYPE_KEM = 0x10;
+      var KDF_PBKDF2_SHA256 = 0x01;
+      var PW_HEADER_LEN = 2 + 1 + 1 + 1 + 4 + 16 + 12; /* 37 */
+      function deriveKeyFromPassword(password, salt, iterations) {
         return crypto.subtle.importKey("raw", TE.encode(password), "PBKDF2", false, ["deriveKey"]).then(function (base) {
           return crypto.subtle.deriveKey(
-            { name: "PBKDF2", salt: salt, iterations: PBKDF2_ITERS, hash: "SHA-256" },
+            { name: "PBKDF2", salt: salt, iterations: iterations || PBKDF2_ITERS, hash: "SHA-256" },
             base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
         });
       }
-      function aesGcmEncrypt(key, plaintext) {
-        var iv = crypto.getRandomValues(new Uint8Array(12));
-        return crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, plaintext).then(function (ct) {
+      function aesGcmEncrypt(key, plaintext, aad, iv) {
+        iv = iv || crypto.getRandomValues(new Uint8Array(12));
+        var params = { name: "AES-GCM", iv: iv };
+        if (aad) params.additionalData = aad;
+        return crypto.subtle.encrypt(params, key, plaintext).then(function (ct) {
           return { iv: iv, ct: new Uint8Array(ct) };
         });
       }
-      function aesGcmDecrypt(key, iv, ct) {
-        return crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, key, ct);
+      function aesGcmDecrypt(key, iv, ct, aad) {
+        var params = { name: "AES-GCM", iv: iv };
+        if (aad) params.additionalData = aad;
+        return crypto.subtle.decrypt(params, key, ct);
+      }
+      function isV2(blob, type) {
+        return !!blob && blob.length >= 4 && blob[0] === FMT_MAGIC0 && blob[1] === FMT_MAGIC1 && blob[2] === FMT_V2 && blob[3] === type;
       }
       function importRawAesKey(raw) {
         return crypto.subtle.importKey("raw", raw, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
       }
-      /* Password-sealed payload: salt(16) || iv(12) || AES-256-GCM ciphertext */
-      function sealWithPassword(password, dataBytes) {
+      /* Password-sealed payload, format v2 (see the header comment above). */
+      function sealWithPassword(password, dataBytes, type) {
         var salt = crypto.getRandomValues(new Uint8Array(16));
-        return deriveKeyFromPassword(password, salt).then(function (key) {
-          return aesGcmEncrypt(key, dataBytes);
+        var iv = crypto.getRandomValues(new Uint8Array(12));
+        var header = new Uint8Array(PW_HEADER_LEN);
+        header[0] = FMT_MAGIC0; header[1] = FMT_MAGIC1; header[2] = FMT_V2; header[3] = type || TYPE_TEXT; header[4] = KDF_PBKDF2_SHA256;
+        header[5] = (PBKDF2_ITERS >>> 24) & 255; header[6] = (PBKDF2_ITERS >>> 16) & 255; header[7] = (PBKDF2_ITERS >>> 8) & 255; header[8] = PBKDF2_ITERS & 255;
+        header.set(salt, 9); header.set(iv, 25);
+        return deriveKeyFromPassword(password, salt, PBKDF2_ITERS).then(function (key) {
+          return aesGcmEncrypt(key, dataBytes, header, iv);
         }).then(function (r) {
-          return concatBytes(salt, r.iv, r.ct);
+          return concatBytes(header, r.ct);
         });
       }
-      function openWithPassword(password, blob) {
-        if (!blob || blob.length < 16 + 12 + 16) return Promise.reject(new Error("too short"));
-        var salt = blob.subarray(0, 16), iv = blob.subarray(16, 28), ct = blob.subarray(28);
-        return deriveKeyFromPassword(password, salt).then(function (key) {
-          return aesGcmDecrypt(key, iv, ct);
+      /* Opens a v2 blob of the expected type; anything else is read as a v1 (legacy) blob,
+         unless allowLegacy is false. */
+      function openWithPassword(password, blob, type, allowLegacy) {
+        if (!blob) return Promise.reject(new Error("empty"));
+        if (isV2(blob, type || TYPE_TEXT)) {
+          if (blob.length < PW_HEADER_LEN + 16 || blob[4] !== KDF_PBKDF2_SHA256) return Promise.reject(new Error("bad header"));
+          var iters = ((blob[5] << 24) | (blob[6] << 16) | (blob[7] << 8) | blob[8]) >>> 0;
+          if (iters < PBKDF2_ITERS_MIN || iters > PBKDF2_ITERS_MAX) return Promise.reject(new Error("bad iterations"));
+          var header = blob.subarray(0, PW_HEADER_LEN), salt = blob.subarray(9, 25), iv = blob.subarray(25, 37), ct = blob.subarray(PW_HEADER_LEN);
+          return deriveKeyFromPassword(password, salt, iters).then(function (key) {
+            return aesGcmDecrypt(key, iv, ct, header);
+          }).then(function (pt) { return new Uint8Array(pt); });
+        }
+        if (allowLegacy === false || blob.length < 16 + 12 + 16) return Promise.reject(new Error("not this format"));
+        var lsalt = blob.subarray(0, 16), liv = blob.subarray(16, 28), lct = blob.subarray(28);
+        return deriveKeyFromPassword(password, lsalt, PBKDF2_ITERS_LEGACY).then(function (key) {
+          return aesGcmDecrypt(key, liv, lct);
         }).then(function (pt) { return new Uint8Array(pt); });
+      }
+      /* ML-KEM-768 sealing, format v2: "HX" | 0x02 | 0x10 | KEM ciphertext(1088) | iv(12) | AES-256-GCM ciphertext+tag.
+         AES key = HKDF-SHA256(ikm = ML-KEM shared secret, salt = empty, info = KEM_INFO);
+         additional data = header(4) | KEM ciphertext. */
+      var KEM_INFO = TE.encode("hexanvil/v2 ML-KEM-768 HKDF-SHA256 AES-256-GCM");
+      function kemAesKey(sharedSecret) {
+        return crypto.subtle.importKey("raw", sharedSecret, "HKDF", false, ["deriveKey"]).then(function (base) {
+          return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: KEM_INFO },
+            base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+        });
+      }
+      function weakPasswordNote(pw) {
+        if (!pw) return "";
+        if (pw.length < 12) return "This password is short. A passphrase of 12 or more characters, or four random words, is much harder to guess.";
+        return "";
       }
 
       /* ---- 1) Password encryption panel ---- */
@@ -1070,7 +1121,7 @@ export function initHexanvil() {
         var text = xEls.aesText.value, pw = xEls.aesPass.value;
         if (text === "") { showErr(xEls.aesErr, "Type the text to encrypt first."); return; }
         if (pw === "") { showErr(xEls.aesErr, "Enter a password — the encryption key is derived from it."); return; }
-        sealWithPassword(pw, TE.encode(text)).then(function (blob) {
+        sealWithPassword(pw, TE.encode(text), TYPE_TEXT).then(function (blob) {
           xEls.aesOut.value = b64encode(blob);
         }).catch(function () {
           showErr(xEls.aesErr, "Encryption failed in this browser.");
@@ -1081,7 +1132,7 @@ export function initHexanvil() {
         var blob = b64decode(xEls.aesText.value), pw = xEls.aesPass.value;
         if (!blob) { showErr(xEls.aesErr, "Paste an encrypted blob (base64) into the Text box first."); return; }
         if (pw === "") { showErr(xEls.aesErr, "Enter the password the blob was encrypted with."); return; }
-        openWithPassword(pw, blob).then(function (pt) {
+        openWithPassword(pw, blob, TYPE_TEXT).then(function (pt) {
           try { xEls.aesOut.value = utf8DecodeStrict(pt); }
           catch (e) { showErr(xEls.aesErr, "Decrypted, but the result is not readable text — this blob was not made by this tool."); }
         }).catch(function () {
@@ -1104,6 +1155,7 @@ export function initHexanvil() {
           var kp = window.MLKEM768.keygen();
           xEls.pqPub.value = b64encode(kp.publicKey);
           xEls.pqPriv.value = b64encode(kp.secretKey);
+          if (xEls.pqLockNote) xEls.pqLockNote.hidden = true;
         } catch (e) {
           showErr(xEls.pqErr, "Key generation failed in this browser.");
         }
@@ -1117,10 +1169,11 @@ export function initHexanvil() {
         var enc;
         try { enc = window.MLKEM768.encapsulate(pub); }
         catch (e) { showErr(xEls.pqErr, "ML-KEM encapsulation failed — that public key is not usable."); return; }
-        importRawAesKey(enc.sharedSecret).then(function (key) {
-          return aesGcmEncrypt(key, TE.encode(xEls.pqText.value));
+        var kemHeader = new Uint8Array([FMT_MAGIC0, FMT_MAGIC1, FMT_V2, TYPE_KEM]);
+        kemAesKey(enc.sharedSecret).then(function (key) {
+          return aesGcmEncrypt(key, TE.encode(xEls.pqText.value), concatBytes(kemHeader, enc.cipherText));
         }).then(function (r) {
-          xEls.pqOut.value = b64encode(concatBytes(enc.cipherText, r.iv, r.ct));
+          xEls.pqOut.value = b64encode(concatBytes(kemHeader, enc.cipherText, r.iv, r.ct));
         }).catch(function () {
           showErr(xEls.pqErr, "Sealing failed in this browser.");
         });
@@ -1128,22 +1181,65 @@ export function initHexanvil() {
       xEls.pqDecBtn.addEventListener("click", function () {
         showErr(xEls.pqErr, "");
         if (!pqAvailable()) return;
-        var priv = b64decode(xEls.pqPriv.value);
-        if (!priv || priv.length !== 2400) { showErr(xEls.pqErr, "The private key box does not hold a valid ML-KEM-768 private key (base64, 2,400 bytes) — paste the complete key that matches the public key."); return; }
+        var privRaw = b64decode(xEls.pqPriv.value);
+        if (!privRaw || (privRaw.length !== 2400 && !isV2(privRaw, TYPE_KEY))) { showErr(xEls.pqErr, "The private key box does not hold a valid ML-KEM-768 private key (base64, 2,400 bytes, or a password-protected key from this page) — paste the complete key that matches the public key."); return; }
         var blob = b64decode(xEls.pqText.value);
         if (!blob || blob.length < PQ_KEM_CT_LEN + 12 + 16) { showErr(xEls.pqErr, "Paste a sealed blob (base64) into the Message box first — it looks too short or is not valid base64."); return; }
-        var shared;
-        try { shared = window.MLKEM768.decapsulate(blob.subarray(0, PQ_KEM_CT_LEN), priv); }
-        catch (e) { showErr(xEls.pqErr, "ML-KEM decapsulation failed — the blob is corrupted."); return; }
-        importRawAesKey(shared).then(function (key) {
-          return aesGcmDecrypt(key, blob.subarray(PQ_KEM_CT_LEN, PQ_KEM_CT_LEN + 12), blob.subarray(PQ_KEM_CT_LEN + 12));
+        getPrivateKey(privRaw).then(function (priv) {
+          var v2 = isV2(blob, TYPE_KEM) && blob.length >= 4 + PQ_KEM_CT_LEN + 12 + 16;
+          var off = v2 ? 4 : 0;
+          var kemCt = blob.subarray(off, off + PQ_KEM_CT_LEN);
+          var shared;
+          try { shared = window.MLKEM768.decapsulate(kemCt, priv); }
+          catch (e) { throw new Error("decap"); }
+          var iv = blob.subarray(off + PQ_KEM_CT_LEN, off + PQ_KEM_CT_LEN + 12), ct = blob.subarray(off + PQ_KEM_CT_LEN + 12);
+          if (v2) return kemAesKey(shared).then(function (key) { return aesGcmDecrypt(key, iv, ct, blob.subarray(0, 4 + PQ_KEM_CT_LEN)); });
+          /* legacy v1: the shared secret was used directly as the AES key */
+          return importRawAesKey(shared).then(function (key) { return aesGcmDecrypt(key, iv, ct); });
         }).then(function (pt) {
           try { xEls.pqOut.value = utf8DecodeStrict(new Uint8Array(pt)); }
           catch (e) { showErr(xEls.pqErr, "Opened, but the contents are not readable text — this blob was not made by this tool."); }
-        }).catch(function () {
+        }).catch(function (e) {
+          if (e && e.message === "nokey") return; /* message already shown */
           showErr(xEls.pqErr, "Could not open this blob with that private key — the key does not match the public key the message was sealed to, or the blob is corrupted.");
         });
       });
+      /* Returns the raw 2,400-byte private key, unwrapping a password-protected key if needed. */
+      function getPrivateKey(raw) {
+        if (raw && raw.length === 2400) return Promise.resolve(raw);
+        if (raw && isV2(raw, TYPE_KEY)) {
+          var kp = xEls.pqKeyPass ? xEls.pqKeyPass.value : "";
+          if (!kp) { showErr(xEls.pqErr, "This private key is password-protected — enter its password in the key password box, then open again."); return Promise.reject(new Error("nokey")); }
+          return openWithPassword(kp, raw, TYPE_KEY, false).then(function (k) {
+            if (k.length !== 2400) throw new Error("bad key");
+            return k;
+          }, function () {
+            showErr(xEls.pqErr, "Could not unlock the private key — wrong key password, or the protected key is incomplete.");
+            throw new Error("nokey");
+          });
+        }
+        showErr(xEls.pqErr, "The private key box does not hold a valid ML-KEM-768 private key (base64, 2,400 bytes, or a password-protected key from this page) — paste the complete key that matches the public key.");
+        return Promise.reject(new Error("nokey"));
+      }
+      if (xEls.pqLockBtn) xEls.pqLockBtn.addEventListener("click", function () {
+        showErr(xEls.pqErr, "");
+        var raw = b64decode(xEls.pqPriv.value), kp = xEls.pqKeyPass.value;
+        if (raw && isV2(raw, TYPE_KEY)) { showErr(xEls.pqErr, "This private key is already password-protected."); return; }
+        if (!raw || raw.length !== 2400) { showErr(xEls.pqErr, "Generate a keypair or paste a raw private key (2,400 bytes) first."); return; }
+        if (!kp) { showErr(xEls.pqErr, "Enter a key password first — you will need it to open messages with this key."); return; }
+        sealWithPassword(kp, raw, TYPE_KEY).then(function (blob) {
+          xEls.pqPriv.value = b64encode(blob);
+          showErr(xEls.pqErr, "");
+          if (xEls.pqLockNote) { xEls.pqLockNote.textContent = "Private key is now password-protected. You can copy and store it; it opens only with the key password."; xEls.pqLockNote.hidden = false; }
+        }).catch(function () { showErr(xEls.pqErr, "Could not protect the key in this browser."); });
+      });
+      function bindPassHint(input, hint) {
+        if (!input || !hint) return;
+        input.addEventListener("input", function () { var m = weakPasswordNote(input.value); hint.textContent = m; hint.hidden = !m; });
+      }
+      bindPassHint(xEls.aesPass, xEls.aesPassHint);
+      bindPassHint(xEls.pqKeyPass, xEls.pqKeyPassHint);
+      bindPassHint(xEls.stegPass, xEls.stegPassHint);
       xEls.pqCopyBtn.addEventListener("click", function () { copyText(xEls.pqOut.value, xEls.pqCopyBtn, "Copy output"); });
       xEls.pqPubCopy.addEventListener("click", function () { copyText(xEls.pqPub.value, xEls.pqPubCopy, "Copy public key"); });
       xEls.pqPrivCopy.addEventListener("click", function () { copyText(xEls.pqPriv.value, xEls.pqPrivCopy, "Copy private key"); });
@@ -1244,7 +1340,7 @@ export function initHexanvil() {
       function stegCapacityBytes(img) { return Math.floor(img.data.width * img.data.height * 3 / 8); }
       function stegPayloadBytes() {
         var msg = TE.encode(xEls.stegMsg.value).length;
-        return xEls.stegPass.value ? (1 + 16 + 12 + msg + 16) : (1 + msg);
+        return xEls.stegPass.value ? (1 + PW_HEADER_LEN + msg + 16) : (1 + msg);
       }
       function plural(n, one, many) { return n.toLocaleString("en-US") + " " + (n === 1 ? one : many); }
       function updateStegCap() {
@@ -1379,7 +1475,7 @@ export function initHexanvil() {
           }, "image/png");
         }
         if (pw) {
-          sealWithPassword(pw, msgBytes).then(function (sealed) {
+          sealWithPassword(pw, msgBytes, TYPE_STEG).then(function (sealed) {
             finish(concatBytes(new Uint8Array([1]), sealed));
           }).catch(function () { showErr(xEls.stegErr, "Password encryption failed in this browser."); });
         } else {
@@ -1400,7 +1496,7 @@ export function initHexanvil() {
           if (flags & 1) {
             var pw = xEls.stegPass2.value;
             if (!pw) { showErr(xEls.stegReadErr, "This message is password-protected — enter the password used when hiding it, then extract again."); return; }
-            openWithPassword(pw, body).then(function (pt) {
+            openWithPassword(pw, body, TYPE_STEG).then(function (pt) {
               try { xEls.stegOut.value = utf8DecodeStrict(pt); }
               catch (e) { showErr(xEls.stegReadErr, "Decrypted, but the contents are not readable text."); }
             }).catch(function () {

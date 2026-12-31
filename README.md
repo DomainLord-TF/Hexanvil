@@ -34,9 +34,12 @@ already used by many unrelated projects. There is no server component.
   host-route handling, split tables) and IPv6 (complete address math, type
   classification, ip6.arpa reverse names, split tables).
 - 🔐 **Crypto & steganography demos**, all run locally in your browser:
-  - AES-256-GCM encryption with PBKDF2 key derivation (210,000 iterations,
-    SHA-256), output as a self-contained base64 blob.
-  - ML-KEM-768 (FIPS 203) post-quantum key encapsulation, hybrid sealing.
+  - AES-256-GCM encryption with PBKDF2 key derivation (600,000 iterations,
+    SHA-256), output as a self-contained base64 blob whose version header is
+    bound into the integrity check.
+  - ML-KEM-768 (FIPS 203) post-quantum key encapsulation, hybrid sealing with
+    an HKDF-derived AES-256-GCM key, and optional password protection for the
+    private key.
   - TC-9, a small experimental playground cipher, included for learning.
   - LSB image steganography, PNG output only, with a live capacity readout.
 
@@ -136,8 +139,12 @@ Steganography tabs.
 > **Read before trusting the crypto tab.**
 
 - **TC-9 is a teaching/playground cipher. Do not protect real data with it.**
-- The AES-256-GCM and ML-KEM-768 demos illustrate standard algorithms; they
-  are not audited products and carry no security guarantee.
+- The AES-256-GCM and ML-KEM-768 tools use standard algorithms, and every
+  change runs known-answer tests against published vectors (`tests/kat.mjs`).
+  They have not had an independent audit and carry no security guarantee.
+- The blob formats are documented in [docs/CRYPTO-FORMAT.md](docs/CRYPTO-FORMAT.md).
+  Blobs from older versions (210,000 iterations, no header) still open.
+- Found a security problem? See [SECURITY.md](SECURITY.md).
 - Steganography hides data inside an image; it does not encrypt it. Combine
   it with encryption first if the content matters.
 

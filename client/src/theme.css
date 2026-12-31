@@ -224,6 +224,7 @@ main { max-width: 1060px; margin: 0 auto; padding: 20px 16px 40px; }
   color: #fcd34d; background: rgba(251, 191, 36, 0.07); border: 1px solid rgba(251, 191, 36, 0.45);
 }
 .warn-box strong { color: #fde68a; }
+.pass-hint { color: #fde68a; }
 .ok-note { margin: 12px 0 0; font-size: 0.9rem; color: var(--good); }
 .crypto-field { margin-bottom: 12px; }
 .crypto-field label { display: block; font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted-2); font-weight: 600; margin-bottom: 6px; }

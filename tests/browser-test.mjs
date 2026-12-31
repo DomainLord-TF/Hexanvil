@@ -226,13 +226,30 @@ const aesBlob = await waitVal('aesOut');
 rec('aes', 'encrypt produces base64 blob', /^[A-Za-z0-9+/]+=*$/.test(aesBlob), aesBlob.slice(0, 40) + '…');
 await pg.fill('#aesText', aesBlob); await pg.$eval('#aesOut', e => { e.value = '' }); await pg.click('#aesDecBtn');
 rec('aes', 'decrypt round trip', (await waitVal('aesOut')) === msg);
-// independent decrypt in Node
+// independent decrypt in Node (format v2: "HX" 02 01 01 | iters u32 | salt16 | iv12 | ct, header = GCM AAD)
+async function pbkdfKey(pw, salt, iterations, usage = ['decrypt']) {
+  const base = await webcrypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return webcrypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, usage);
+}
 {
-  const raw = Buffer.from(aesBlob, 'base64'); const salt = raw.subarray(0, 16), iv = raw.subarray(16, 28), ct = raw.subarray(28);
-  const base = await webcrypto.subtle.importKey('raw', new TextEncoder().encode('correct horse battery'), 'PBKDF2', false, ['deriveKey']);
-  const key = await webcrypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 210000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-  const pt = new TextDecoder().decode(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct));
-  rec('aes', 'blob decrypts independently in Node (PBKDF2-SHA256 210k, AES-256-GCM)', pt === msg);
+  const raw = Buffer.from(aesBlob, 'base64');
+  const hdrOk = raw[0] === 0x48 && raw[1] === 0x58 && raw[2] === 2 && raw[3] === 1 && raw[4] === 1 && raw.readUInt32BE(5) === 600000;
+  rec('aes', 'v2 header: magic HX, version 2, text type, PBKDF2-SHA256, 600,000 iterations', hdrOk, raw.subarray(0, 9).toString('hex'));
+  const key = await pbkdfKey('correct horse battery', raw.subarray(9, 25), 600000);
+  const pt = new TextDecoder().decode(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.subarray(25, 37), additionalData: raw.subarray(0, 37) }, key, raw.subarray(37)));
+  rec('aes', 'blob decrypts independently in Node (PBKDF2-SHA256 600k, AES-256-GCM, header as AAD)', pt === msg);
+  // header tampering: lower the iteration count in the header
+  const t = Buffer.from(raw); t.writeUInt32BE(300000, 5);
+  await pg.fill('#aesText', t.toString('base64')); await pg.$eval('#aesOut', e => { e.value = '' }); await pg.click('#aesDecBtn'); await pg.waitForTimeout(2500);
+  rec('aes', 'changing the header (iteration count) makes decryption fail', /Could not decrypt/.test(await errOf('aesErr')) && (await pg.inputValue('#aesOut')) === '', await errOf('aesErr'));
+  // legacy v1 blob made in Node (210k, no header) still decrypts
+  const salt = webcrypto.getRandomValues(new Uint8Array(16)), iv = webcrypto.getRandomValues(new Uint8Array(12));
+  const lk = await pbkdfKey('correct horse battery', salt, 210000, ['encrypt']);
+  const lct = new Uint8Array(await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv }, lk, new TextEncoder().encode('legacy ' + msg)));
+  const legacy = Buffer.concat([salt, iv, lct]).toString('base64');
+  await pg.fill('#aesText', legacy); await pg.$eval('#aesOut', e => { e.value = '' }); await pg.click('#aesDecBtn');
+  rec('aes', 'legacy v1 blob (210k, no header) still decrypts', (await waitVal('aesOut')) === 'legacy ' + msg, await errOf('aesErr'));
+  await pg.fill('#aesText', aesBlob);
 }
 await pg.fill('#aesPass', 'wrong'); await pg.$eval('#aesOut', e => { e.value = '' }); await pg.click('#aesDecBtn'); await pg.waitForTimeout(1500);
 rec('aes', 'wrong password rejected', /wrong password/.test(await errOf('aesErr')), await errOf('aesErr'));
@@ -247,15 +264,49 @@ const pub = await pg.inputValue('#pqPub'), priv = await pg.inputValue('#pqPriv')
 rec('mlkem', 'keygen sizes (1184/2400 bytes)', Buffer.from(pub, 'base64').length === 1184 && Buffer.from(priv, 'base64').length === 2400);
 await pg.fill('#pqText', msg); await pg.click('#pqEncBtn');
 const pqBlob = await waitVal('pqOut');
-rec('mlkem', 'seal produces blob', Buffer.from(pqBlob, 'base64').length === 1088 + 12 + Buffer.from(msg).length + 16, String(Buffer.from(pqBlob, 'base64').length));
+rec('mlkem', 'seal produces v2 blob (header + KEM ct + IV + ct + tag)', Buffer.from(pqBlob, 'base64').length === 4 + 1088 + 12 + Buffer.from(msg).length + 16 && Buffer.from(pqBlob, 'base64').subarray(0, 4).toString('hex') === '48580210', String(Buffer.from(pqBlob, 'base64').length));
 await pg.fill('#pqText', pqBlob); await pg.$eval('#pqOut', e => { e.value = '' }); await pg.click('#pqDecBtn');
 rec('mlkem', 'open round trip', (await waitVal('pqOut')) === msg);
 {
   const raw = Buffer.from(pqBlob, 'base64');
-  const ss = ml_kem768.decapsulate(new Uint8Array(raw.subarray(0, 1088)), new Uint8Array(Buffer.from(priv, 'base64')));
-  const key = await webcrypto.subtle.importKey('raw', ss, { name: 'AES-GCM' }, false, ['decrypt']);
-  const pt = new TextDecoder().decode(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.subarray(1088, 1100) }, key, raw.subarray(1100)));
-  rec('mlkem', 'blob opens independently with reference @noble/post-quantum', pt === msg);
+  const ss = ml_kem768.decapsulate(new Uint8Array(raw.subarray(4, 1092)), new Uint8Array(Buffer.from(priv, 'base64')));
+  const hk = await webcrypto.subtle.importKey('raw', ss, 'HKDF', false, ['deriveKey']);
+  const key = await webcrypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode('hexanvil/v2 ML-KEM-768 HKDF-SHA256 AES-256-GCM') }, hk, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const pt = new TextDecoder().decode(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.subarray(1092, 1104), additionalData: raw.subarray(0, 1092) }, key, raw.subarray(1104)));
+  rec('mlkem', 'v2 blob opens independently with reference @noble/post-quantum + HKDF', pt === msg);
+  // legacy v1 blob (KEM ct | iv | ct, shared secret as the AES key) still opens
+  const enc1 = ml_kem768.encapsulate(new Uint8Array(Buffer.from(pub, 'base64')));
+  const k1 = await webcrypto.subtle.importKey('raw', enc1.sharedSecret, { name: 'AES-GCM' }, false, ['encrypt']);
+  const iv1 = webcrypto.getRandomValues(new Uint8Array(12));
+  const c1 = new Uint8Array(await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv: iv1 }, k1, new TextEncoder().encode('legacy kem')));
+  await pg.fill('#pqText', Buffer.concat([enc1.cipherText, iv1, c1]).toString('base64')); await pg.$eval('#pqOut', e => { e.value = '' }); await pg.click('#pqDecBtn');
+  rec('mlkem', 'legacy v1 blob (no header, no HKDF) still opens', (await waitVal('pqOut')) === 'legacy kem', await errOf('pqErr'));
+  // tampering with the version header breaks the seal
+  const t = Buffer.from(raw); t[3] = 0x10; t[2] = 0x02; t[1050] ^= 1;
+  await pg.fill('#pqText', t.toString('base64')); await pg.$eval('#pqOut', e => { e.value = '' }); await pg.click('#pqDecBtn'); await pg.waitForTimeout(500);
+  rec('mlkem', 'tampered KEM ciphertext rejected', /Could not open/.test(await errOf('pqErr')), await errOf('pqErr'));
+  // password-protected private key
+  await pg.fill('#pqKeyPass', 'key pass phrase 2026'); await pg.click('#pqLockBtn');
+  let wrapped = ''; for (let i = 0; i < 60; i++) { wrapped = await pg.inputValue('#pqPriv'); if (wrapped !== priv) break; await pg.waitForTimeout(100); }
+  const wb = Buffer.from(wrapped, 'base64');
+  rec('mlkem', 'Protect private key wraps it in a v2 key blob', wb.subarray(0, 4).toString('hex') === '48580202' && wb.length === 37 + 2400 + 16 && await pg.$eval('#pqLockNote', e => !e.hidden), String(wb.length));
+  await pg.fill('#pqText', pqBlob); await pg.$eval('#pqOut', e => { e.value = '' }); await pg.click('#pqDecBtn');
+  rec('mlkem', 'protected key opens a sealed message with the key password', (await waitVal('pqOut')) === msg, await errOf('pqErr'));
+  await pg.fill('#pqKeyPass', 'wrong key pass'); await pg.$eval('#pqOut', e => { e.value = '' }); await pg.click('#pqDecBtn'); await pg.waitForTimeout(2500);
+  rec('mlkem', 'wrong key password rejected', /Could not unlock the private key/.test(await errOf('pqErr')) && (await pg.inputValue('#pqOut')) === '', await errOf('pqErr'));
+  await pg.fill('#pqKeyPass', ''); await pg.click('#pqDecBtn'); await pg.waitForTimeout(300);
+  rec('mlkem', 'protected key without password asks for it', /password-protected/.test(await errOf('pqErr')), await errOf('pqErr'));
+  {
+    const k = await pbkdfKey('key pass phrase 2026', wb.subarray(9, 25), 600000);
+    const unwrapped = Buffer.from(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: wb.subarray(25, 37), additionalData: wb.subarray(0, 37) }, k, wb.subarray(37)));
+    rec('mlkem', 'protected key unwraps independently in Node to the original key', unwrapped.toString('base64') === priv);
+  }
+  await pg.fill('#pqPriv', priv); await pg.fill('#pqKeyPass', '');
+  // weak-password hint
+  await pg.fill('#pqKeyPass', 'short'); const hint = await pg.$eval('#pqKeyPassHint', e => e.hidden ? '' : e.textContent);
+  await pg.fill('#pqKeyPass', 'a much longer passphrase'); const hint2 = await pg.$eval('#pqKeyPassHint', e => e.hidden ? '' : e.textContent);
+  rec('mlkem', 'short password shows a hint, long one clears it', /short/.test(hint) && hint2 === '', hint);
+  await pg.fill('#pqKeyPass', '');
   const kp = ml_kem768.keygen();
   const enc = ml_kem768.encapsulate(kp.publicKey);
   const ss2 = await pg.evaluate(([c, s]) => Array.from(window.MLKEM768.decapsulate(new Uint8Array(c), new Uint8Array(s))), [Array.from(enc.cipherText), Array.from(kp.secretKey)]);
@@ -327,6 +378,19 @@ rec('steg', 'PNG cover round trip (no password)', ex.out === msg, ex.err);
 png = await hide(msg, 'steg-pass');
 ex = await extract(png, 'steg-pass');
 rec('steg', 'PNG cover round trip (with password)', ex.out === msg, ex.err);
+{
+  // legacy v1 password payload (flags 1 | salt16 | iv12 | ct, 210k) embedded in Node still extracts
+  const salt = webcrypto.getRandomValues(new Uint8Array(16)), iv = webcrypto.getRandomValues(new Uint8Array(12));
+  const lk = await pbkdfKey('steg-pass', salt, 210000, ['encrypt']);
+  const lct = new Uint8Array(await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv }, lk, new TextEncoder().encode('legacy steg')));
+  const payload = Buffer.concat([Buffer.from([1]), salt, iv, lct]);
+  const stream = Buffer.concat([Buffer.alloc(4), payload]); stream.writeUInt32BE(payload.length, 0);
+  const img = PNG.sync.read(makePng(80, 60));
+  let px = 0;
+  for (let bit = 0; bit < stream.length * 8; bit++) { const v = (stream[bit >> 3] >> (7 - (bit & 7))) & 1; img.data[px] = (img.data[px] & 0xfe) | v; px++; if (px % 4 === 3) px++; }
+  const lx = await extract(PNG.sync.write(img), 'steg-pass');
+  rec('steg', 'legacy v1 password payload still extracts', lx.out === 'legacy steg', lx.err);
+}
 ex = await extract(png, '');
 rec('steg', 'password-protected: asks for password', /password-protected/.test(ex.err), ex.err);
 ex = await extract(png, 'nope');
