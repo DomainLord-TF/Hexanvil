@@ -1551,6 +1551,9 @@ export function initHexanvil() {
       });
       xEls.stegCopyBtn.addEventListener("click", function () { copyText(xEls.stegOut.value, xEls.stegCopyBtn, "Copy message"); });
 
+      /* Shared with the file encryption panel (cryptoToolsUI.js), which uses the same password blob format, type 0x04. */
+      globalThis.HEXANVIL_PW = { seal: sealWithPassword, open: openWithPassword, isV2: isV2, weakNote: weakPasswordNote, TYPE_FILE: 0x04 };
+
       render4("init");
       render6();
 }

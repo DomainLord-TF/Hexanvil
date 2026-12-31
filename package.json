@@ -1,11 +1,12 @@
 {
   "dependencies": {
+    "@noble/curves": "2.5.2",
     "@noble/hashes": "2.5.1",
     "@noble/post-quantum": "0.8.2",
     "react": "19.2.5",
     "react-dom": "19.2.5"
   },
-  "description": "Hexanvil — a client-side multi-tool utility: unit converter (17 categories), IPv4/IPv6 subnet calculators, and browser crypto & steganography demos (AES-256-GCM, ML-KEM-768, TC-9 playground cipher, LSB steganography). Everything runs locally in the browser.",
+  "description": "Hexanvil \u2014 a client-side multi-tool utility: unit converter (17 categories), IPv4/IPv6 subnet calculators, and browser crypto & steganography demos (AES-256-GCM, ML-KEM-768, TC-9 playground cipher, LSB steganography). Everything runs locally in the browser.",
   "devDependencies": {
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
@@ -20,7 +21,7 @@
     "build": "bun ./client/build.mjs",
     "typecheck": "bun x tsc --noEmit -p client/tsconfig.json",
     "serve": "bun tests/serve.mjs",
-    "test": "node tests/kat.mjs && node tests/net.mjs && node tests/browser-test.mjs",
+    "test": "node tests/kat.mjs && node tests/net.mjs && node tests/crypto-tools.mjs && node tests/browser-test.mjs",
     "kat": "node tests/kat.mjs"
   },
   "type": "module",

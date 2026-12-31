@@ -24,12 +24,16 @@ service from very large inputs pasted by the user.
 
 - The crypto tools use standard algorithms: AES-256-GCM and HKDF from the
   browser's own Web Crypto, Argon2id from the bundled @noble/hashes library,
-  and X-Wing (ML-KEM-768 + X25519) and ML-KEM-768 (FIPS 203) from the bundled
-  @noble/post-quantum library. Both libraries have had independent audits;
+  X-Wing (ML-KEM-768 + X25519), ML-KEM-768 (FIPS 203) and ML-DSA-65 (FIPS 204)
+  from the bundled @noble/post-quantum library, Ed25519 from @noble/curves, and
+  the hash tool's SHA-2, SHA-3, BLAKE2b and BLAKE3 from @noble/hashes. Both libraries have had independent audits;
   this page's own code has not.
 - Every push runs known-answer tests for AES-256-GCM, PBKDF2, HKDF, Argon2id,
-  ML-KEM and X-Wing (`tests/kat.mjs`) and the browser checks
-  (`tests/browser-test.mjs`).
+  ML-KEM, X-Wing, the hashes, HMAC, Ed25519 and ML-DSA-65 (`tests/kat.mjs`),
+  the crypto and network unit tests (`tests/crypto-tools.mjs`,
+  `tests/net.mjs`) and the browser checks (`tests/browser-test.mjs`).
+- SHA-1 and MD5 are offered only to check old published checksums. They are
+  broken for security use, and the page labels them as legacy.
 - This page has **not** had an independent security audit. Treat it as a
   well-tested demo, not a certified product.
 - JavaScript cannot reliably wipe secrets from memory, and anything you paste

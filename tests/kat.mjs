@@ -13,6 +13,14 @@
 //   draft-connolly-cfrg-xwing-kem-11, appendix C (the @noble/post-quantum build
 //   the page bundles). Only the start and end of the long pk/ct values are
 //   compared, plus the full 32-byte shared secret.
+// - Hashes, through the page's own client/src/cryptoTools.js: the "abc" examples
+//   of FIPS 180-4 (SHA-256/384/512, SHA-1) and FIPS 202 (SHA3-256/512), RFC 7693
+//   appendix A (BLAKE2b-512), RFC 1321 (MD5) and the official BLAKE3 test
+//   vectors (BLAKE3-team/BLAKE3 test_vectors.json, input byte i = i mod 251).
+// - HMAC-SHA-256/384/512: RFC 4231 test cases 1 and 2.
+// - Ed25519: RFC 8032 section 7.1, test 1 (empty message) and test 2.
+// - ML-DSA-65 (FIPS 204): NIST ACVP-Server keyGen, deterministic sigGen and
+//   sigVer vectors, kept in tests/vectors/ml-dsa-65-acvp.json.
 import { argon2id } from '@noble/hashes/argon2.js';
 import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js';
 import { webcrypto as wc } from 'node:crypto';
@@ -105,6 +113,72 @@ check('PBKDF2-HMAC-SHA256 RFC 7914 (Password/NaCl, c=80000)', toHex(await pbkdf2
     ct.startsWith('b83aa828d4d62b9a83ceffe1d3d3bb1ef31264643c070c5798927e41fb07914a') && ct.endsWith('e56f17576740ce2a32fc5145030145cfb97e63e0e41d354274a079d3e6fb2e15'));
   check('X-Wing encapsulate: shared secret', toHex(e.sharedSecret) === 'd2df0522128f09dd8e2c92b1e905c793d8f57a54c3da25861f10bf4ca613e384', toHex(e.sharedSecret));
   check('X-Wing decapsulate: shared secret', toHex(xwing.decapsulate(e.cipherText, kp.secretKey)) === 'd2df0522128f09dd8e2c92b1e905c793d8f57a54c3da25861f10bf4ca613e384');
+}
+
+/* Hashes, HMAC and signatures, through the page's own wrapper */
+{
+  const CT = await import('../client/src/cryptoTools.js');
+  const abc = new TextEncoder().encode('abc');
+  const want = {
+    'SHA-256': 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    'SHA-384': 'cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7',
+    'SHA-512': 'ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f',
+    'SHA3-256': '3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532',
+    'SHA3-512': 'b751850b1a57168a5693cd924b6b096e08f621827444f70d884f5d0240d2712e10e116e9192af3c91a7ec57647e3934057340b4cf408d5a56592f8274eec53f0',
+    'BLAKE2b-512': 'ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923',
+    'SHA-1': 'a9993e364706816aba3e25717850c26c9cd0d89d',
+    'MD5': '900150983cd24fb0d6963f7d28e17f72',
+  };
+  for (const [n, h] of Object.entries(want)) check(n + ' of "abc"', CT.toHex(CT.digest(n, abc)) === h, CT.toHex(CT.digest(n, abc)));
+  const b3 = [[0, 'af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262'], [1, '2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213'],
+    [1023, '10108970eeda3eb932baac1428c7a2163b0e924c9a9e25b35bba72b28f70bd11'], [1024, '42214739f095a406f3fc83deb889744ac00df831c10daa55189b5d121c855af7'],
+    [1025, 'd00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444'], [8192, 'aae792484c8efe4f19e2ca7d371d8c467ffb10748d8a5a1ae579948f718a2a63']];
+  for (const [len, h] of b3) { const inp = Uint8Array.from({ length: len }, (_, i) => i % 251); check('BLAKE3-256 official vector, ' + len + ' bytes', CT.toHex(CT.digest('BLAKE3-256', inp)) === h); }
+  const tc1 = { key: hex('0b'.repeat(20)), data: new TextEncoder().encode('Hi There'),
+    'SHA-256': 'b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7',
+    'SHA-384': 'afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6',
+    'SHA-512': '87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854' };
+  const tc2 = { key: new TextEncoder().encode('Jefe'), data: new TextEncoder().encode('what do ya want for nothing?'),
+    'SHA-256': '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843',
+    'SHA-384': 'af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649',
+    'SHA-512': '164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737' };
+  for (const [i, tc] of [[1, tc1], [2, tc2]]) for (const n of ['SHA-256', 'SHA-384', 'SHA-512']) {
+    const got = CT.toHex(CT.hmacDigest(n, tc.key, tc.data));
+    check('HMAC-' + n + ' RFC 4231 test case ' + i, got === tc[n], got);
+  }
+  const ed = [
+    { n: 'test 1 (empty message)', sk: '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60', pk: 'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a', m: '',
+      sig: 'e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b' },
+    { n: 'test 2 (one byte)', sk: '4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb', pk: '3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c', m: '72',
+      sig: '92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00' },
+  ];
+  for (const t of ed) {
+    const k = CT.sigKeygen('Ed25519', hex(t.sk));
+    const sig = CT.sign('Ed25519', hex(t.m), k.secretKey);
+    check('Ed25519 RFC 8032 ' + t.n + ': public key', toHex(k.publicKey) === t.pk, toHex(k.publicKey));
+    check('Ed25519 RFC 8032 ' + t.n + ': signature', toHex(sig) === t.sig, toHex(sig));
+    check('Ed25519 RFC 8032 ' + t.n + ': verifies, and fails on a changed message', CT.verify('Ed25519', sig, hex(t.m), k.publicKey) && !CT.verify('Ed25519', sig, hex(t.m + '00'), k.publicKey));
+  }
+  const V = JSON.parse(readFileSync(new URL('./vectors/ml-dsa-65-acvp.json', import.meta.url)));
+  const sha = async (u) => toHex(new Uint8Array(await wc.subtle.digest('SHA-256', u)));
+  const { ml_dsa65 } = await import('@noble/post-quantum/ml-dsa.js');
+  for (const t of V.keyGen) {
+    const k = CT.sigKeygen('ML-DSA-65', hex(t.seed));
+    check('ML-DSA-65 ACVP keyGen tcId ' + t.tcId, (await sha(k.publicKey)) === t.pkSha256 && (await sha(k.secretKey)) === t.skSha256 && k.publicKey.length === 1952 && k.secretKey.length === 4032);
+  }
+  for (const t of V.sigGen) {
+    const sig = ml_dsa65.sign(hex(t.message), hex(t.sk), { context: hex(t.context), extraEntropy: false });
+    check('ML-DSA-65 ACVP sigGen tcId ' + t.tcId + ' (deterministic, ' + t.message.length / 2 + '-byte message)', (await sha(sig)) === t.sigSha256 && sig.length === 3309);
+  }
+  for (const t of V.sigVer) {
+    const ok = ml_dsa65.verify(hex(t.signature), hex(t.message), hex(t.pk), { context: hex(t.context) });
+    check('ML-DSA-65 ACVP sigVer tcId ' + t.tcId + ' (' + (t.testPassed ? 'valid' : t.reason) + ')', ok === t.testPassed);
+  }
+  // The page signs with an empty context, through the wrapper.
+  const k = CT.sigKeygen('ML-DSA-65', hex(V.keyGen[0].seed));
+  const m = new TextEncoder().encode('hexanvil');
+  const s1 = CT.sign('ML-DSA-65', m, k.secretKey), s2 = CT.sign('ML-DSA-65', m, k.secretKey);
+  check('ML-DSA-65 page signing is hedged (randomised) and both signatures verify', toHex(s1) !== toHex(s2) && CT.verify('ML-DSA-65', s1, m, k.publicKey) && CT.verify('ML-DSA-65', s2, m, k.publicKey) && !CT.verify('ML-DSA-65', s1, new TextEncoder().encode('hexanviL'), k.publicKey));
 }
 
 console.log(`\nKAT TOTAL ${pass + fail}  PASS ${pass}  FAIL ${fail}`);

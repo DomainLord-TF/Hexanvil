@@ -12,10 +12,11 @@ Every v2 blob starts with a 4-byte header prefix: `48 58` ("HX"), the version
 | `01` | Text encrypted with a password (Encrypt / decrypt panel) |
 | `02` | ML-KEM-768 private key protected with a password |
 | `03` | Steganography payload encrypted with a password |
+| `04` | File encrypted with a password (written as raw bytes, `.hxe`) |
 | `10` | Message sealed to an older ML-KEM-768 public key |
 | `11` | Message sealed to an X-Wing (ML-KEM-768 + X25519) public key |
 
-### Password blobs (types 01, 02, 03)
+### Password blobs (types 01, 02, 03, 04)
 
 New blobs use Argon2id (`kdf` = `02`):
 
@@ -70,6 +71,31 @@ In both, changing any header byte, the salt or the IV makes decryption fail.
 
 A password blob whose plaintext is the raw private key: 32 bytes for X-Wing
 or 2,400 bytes for ML-KEM-768.
+
+### Encrypted files (type 04)
+
+A `.hxe` file is a type `04` password blob written as raw bytes, not base64.
+Its plaintext is:
+
+```
+name length (2 bytes, big-endian) | file name (UTF-8, at most 255 bytes) | file bytes
+```
+
+The file name is inside the encrypted part, so it is hidden too. On
+decryption, path separators and control characters are removed from the name
+and a leading dot is dropped. Files up to 200 MB are accepted.
+
+### Signatures (no Hexanvil header)
+
+Keys and signatures are plain base64 of each algorithm's standard raw form, so
+other tools can read them. The algorithm is told apart by length:
+
+| | Public key | Private key | Signature |
+|---|---:|---:|---:|
+| ML-DSA-65 (FIPS 204, pure, empty context, hedged signing) | 1,952 bytes | 4,032 bytes | 3,309 bytes |
+| Ed25519 (RFC 8032) | 32 bytes | 32 bytes (seed) | 64 bytes |
+
+A file is signed over its exact bytes; a typed message over its UTF-8 bytes.
 
 ### Steganography payload
 

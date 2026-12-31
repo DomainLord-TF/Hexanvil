@@ -33,11 +33,14 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Known-answer tests (AES-GCM, PBKDF2, HKDF, Argon2id, ML-KEM, X-Wing)
+      - name: Known-answer tests (AES-GCM, PBKDF2, HKDF, Argon2id, ML-KEM, X-Wing, hashes, HMAC, Ed25519, ML-DSA)
         run: node tests/kat.mjs
 
       - name: Network tool tests (VLSM, merging, overlaps)
         run: node tests/net.mjs
+
+      - name: Crypto tool tests (hashes and HMAC against OpenSSL, passwords, signatures, file payload)
+        run: node tests/crypto-tools.mjs
 
       - name: Install Chromium for the browser checks
         run: bunx playwright-core install --with-deps chromium

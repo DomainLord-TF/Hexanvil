@@ -4,6 +4,8 @@ import jpeg from 'jpeg-js';
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
 import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js';
 import { argon2id } from '@noble/hashes/argon2.js';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
+import nodeCrypto from 'node:crypto';
 import { webcrypto } from 'node:crypto';
 import fs from 'node:fs';
 
@@ -479,6 +481,164 @@ rec('steg', 'tiny 2x2 cover refused cleanly', /can only hold/.test(await errOf('
 await pg.setInputFiles('#stegFile', { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') }); await pg.waitForTimeout(500);
 rec('steg', 'non-image file refused', /could not be read as an image/.test(await errOf('stegErr')), await errOf('stegErr'));
 
+{
+/* ---------------- File encryption ---------------- */
+const fileBytes = (sel) => pg.evaluate(async (q) => { const a = document.querySelector(q); if (!a) return null; const r = await fetch(a.href); return { name: a.download, bytes: Array.from(new Uint8Array(await r.arrayBuffer())) }; }, sel);
+async function waitFor(sel, errSel) { for (let i = 0; i < 100; i++) { if (await pg.$(sel) || !(await pg.$eval(errSel, e => e.hidden))) break; await pg.waitForTimeout(100); } }
+const original = nodeCrypto.randomBytes(300000);
+await pg.setInputFiles('#fileEncIn', { name: 'Q4 plan.pdf', mimeType: 'application/pdf', buffer: original });
+await pg.fill('#fileEncPass', 'correct horse battery');
+await pg.click('#fileEncBtn'); await waitFor('#fileEncResult a', '#fileEncErr');
+const enc = await fileBytes('#fileEncResult a');
+const hxe = enc && Buffer.from(enc.bytes);
+rec('file', 'encrypt gives a .hxe download', !!enc && enc.name === 'Q4 plan.pdf.hxe' && hxe.length === original.length + 39 + 16 + 2 + 11, enc ? enc.name + ' ' + hxe.length : await errOf('fileEncErr'));
+rec('file', 'header: v2, type 04, Argon2id 64 MiB / 3 / 1', !!hxe && hxe.subarray(0, 11).toString('hex') === '48580204020001000003' + '01', hxe && hxe.subarray(0, 11).toString('hex'));
+if (hxe) {
+  const key = await argonKey('correct horse battery', hxe.subarray(11, 27), 65536, 3, 1);
+  const pt = Buffer.from(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: hxe.subarray(27, 39), additionalData: hxe.subarray(0, 39) }, key, hxe.subarray(39)));
+  const nl = pt.readUInt16BE(0);
+  rec('file', 'decrypts independently in Node: name sealed inside, bytes identical', pt.subarray(2, 2 + nl).toString() === 'Q4 plan.pdf' && Buffer.compare(pt.subarray(2 + nl), original) === 0);
+  rec('file', 'file name does not appear in the encrypted file', !hxe.includes(Buffer.from('Q4 plan')));
+}
+async function decFile(buf, pw, name = 'x.hxe') {
+  await pg.$eval('#fileDecResult', e => { e.innerHTML = ''; });
+  await pg.setInputFiles('#fileDecIn', { name, mimeType: 'application/octet-stream', buffer: buf });
+  await pg.fill('#fileDecPass', pw);
+  await pg.click('#fileDecBtn'); await waitFor('#fileDecResult a', '#fileDecErr');
+  return { file: await fileBytes('#fileDecResult a'), err: await errOf('fileDecErr') };
+}
+let fd = await decFile(hxe, 'correct horse battery');
+rec('file', 'decrypt in the page restores name and bytes', !!fd.file && fd.file.name === 'Q4 plan.pdf' && Buffer.compare(Buffer.from(fd.file.bytes), original) === 0, fd.err);
+fd = await decFile(hxe, 'wrong password');
+rec('file', 'wrong password: plain error, no download', !fd.file && /wrong password/.test(fd.err), fd.err);
+const tampered = Buffer.from(hxe); tampered[5000] ^= 1;
+fd = await decFile(tampered, 'correct horse battery');
+rec('file', 'one changed byte: refused', !fd.file && /changed or damaged/.test(fd.err), fd.err);
+const hdrTampered = Buffer.from(hxe); hdrTampered[9] = 2;
+fd = await decFile(hdrTampered, 'correct horse battery');
+rec('file', 'changed Argon2id setting in the header: refused', !fd.file && /wrong password|changed/.test(fd.err), fd.err);
+fd = await decFile(Buffer.from('just some text, not encrypted'), 'x', 'notes.txt');
+rec('file', 'a file that is not .hxe is named as such', !fd.file && /not a file encrypted by Hexanvil/.test(fd.err), fd.err);
+const textBlob = Buffer.from(await pg.evaluate(async () => Array.from(await globalThis.HEXANVIL_PW.seal('pw', new TextEncoder().encode('hi'), 1))));
+fd = await decFile(textBlob, 'pw');
+rec('file', 'a text blob is not accepted as a file', !fd.file && /not a file encrypted by Hexanvil/.test(fd.err), fd.err);
+await pg.setInputFiles('#fileEncIn', { name: 'empty.txt', mimeType: 'text/plain', buffer: Buffer.alloc(0) });
+await pg.click('#fileEncBtn'); await waitFor('#fileEncResult a', '#fileEncErr');
+const encEmpty = await fileBytes('#fileEncResult a');
+fd = encEmpty ? await decFile(Buffer.from(encEmpty.bytes), 'correct horse battery') : { err: 'no file' };
+rec('file', 'empty file round trip', !!fd.file && fd.file.name === 'empty.txt' && fd.file.bytes.length === 0, fd.err);
+await pg.$eval('#fileEncIn', e => { e.value = ''; });
+await pg.click('#fileEncBtn');
+rec('file', 'no file chosen: asks for one', /Choose a file/.test(await errOf('fileEncErr')), await errOf('fileEncErr'));
+await pg.fill('#fileEncPass', 'short');
+rec('file', 'weak password hint', /short/.test(await pg.$eval('#fileEncPassHint', e => e.hidden ? '' : e.textContent)));
+
+/* ---------------- Signatures ---------------- */
+const sigOk = () => pg.$eval('#sigOk', e => e.hidden ? '' : e.textContent);
+const sigBad = () => pg.$eval('#sigOk', e => e.classList.contains('sig-bad'));
+const b64 = (s) => Buffer.from(s.replace(/\s+/g, ''), 'base64');
+for (const alg of ['ML-DSA-65', 'Ed25519']) {
+  await pg.selectOption('#sigAlg', alg);
+  await pg.click('#sigGenBtn');
+  const pk = b64(await pg.inputValue('#sigPub')), sk = b64(await pg.inputValue('#sigPriv'));
+  const want = alg === 'Ed25519' ? [32, 32, 64] : [1952, 4032, 3309];
+  rec('sign', alg + ' keypair sizes', pk.length === want[0] && sk.length === want[1], pk.length + '/' + sk.length);
+  await pg.fill('#sigMsg', 'Release 1.4.0 is ready.');
+  await pg.click('#sigSignBtn');
+  const sig = b64(await pg.inputValue('#sigOut'));
+  rec('sign', alg + ' signature size', sig.length === want[2], String(sig.length));
+  const m = Buffer.from('Release 1.4.0 is ready.');
+  let indep;
+  if (alg === 'Ed25519') indep = nodeCrypto.verify(null, m, nodeCrypto.createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), pk]), format: 'der', type: 'spki' }), sig);
+  else indep = ml_dsa65.verify(sig, m, pk);
+  rec('sign', alg + ' signature verifies outside the page (' + (alg === 'Ed25519' ? 'Node/OpenSSL' : 'reference @noble build') + ')', indep);
+  await pg.click('#sigVerifyBtn');
+  rec('sign', alg + ' verify in the page: valid', /^Valid /.test(await sigOk()) && !(await sigBad()), await sigOk());
+  await pg.fill('#sigMsg', 'Release 1.4.1 is ready.');
+  await pg.click('#sigVerifyBtn');
+  rec('sign', alg + ' changed message: not valid', /^Not valid/.test(await sigOk()) && (await sigBad()), await sigOk());
+}
+// Ed25519 signature made by Node verifies in the page
+{
+  const { publicKey, privateKey } = nodeCrypto.generateKeyPairSync('ed25519');
+  const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(12);
+  const m = Buffer.from('signed outside');
+  await pg.fill('#sigPub', raw.toString('base64')); await pg.fill('#sigMsg', 'signed outside');
+  await pg.fill('#sigOut', nodeCrypto.sign(null, m, privateKey).toString('base64'));
+  await pg.click('#sigVerifyBtn');
+  rec('sign', 'Ed25519 signature made by Node/OpenSSL verifies in the page', /^Valid /.test(await sigOk()), await sigOk());
+  await pg.fill('#sigOut', Buffer.alloc(3309).toString('base64'));
+  await pg.click('#sigVerifyBtn');
+  rec('sign', 'signature of the wrong length for the key is named', /should be 64 bytes, but it is 3,309/.test(await errOf('sigErr')), await errOf('sigErr'));
+}
+await pg.fill('#sigPriv', 'AAAA'); await pg.click('#sigSignBtn');
+rec('sign', 'bad private key explained', /4,032 bytes.*32 bytes/.test(await errOf('sigErr')), await errOf('sigErr'));
+// sign a file
+await pg.selectOption('#sigAlg', 'ML-DSA-65'); await pg.click('#sigGenBtn');
+const sfile = nodeCrypto.randomBytes(70000);
+await pg.setInputFiles('#sigFile', { name: 'release.tar.gz', mimeType: 'application/gzip', buffer: sfile });
+await pg.click('#sigSignBtn'); await pg.waitForTimeout(300);
+const fsig = b64(await pg.inputValue('#sigOut')), fpk = b64(await pg.inputValue('#sigPub'));
+rec('sign', 'signing a file signs its bytes', ml_dsa65.verify(fsig, sfile, fpk) && /file release\.tar\.gz/.test(await sigOk()), await sigOk());
+await pg.click('#sigFileNote button');
+await pg.click('#sigVerifyBtn');
+rec('sign', '"Use the text instead" switches back to the message', /^Not valid. The message/.test(await sigOk()), await sigOk());
+
+/* ---------------- Hash and HMAC ---------------- */
+const hashRows = async () => Object.fromEntries((await pg.$$eval('#hashBody tr', trs => trs.map(tr => [tr.children[0].textContent, tr.children[1].textContent, tr.className]))).map(r => [r[0], r]));
+await pg.fill('#hashText', 'abc'); await pg.fill('#hmacKey', ''); await pg.fill('#hashCompare', ''); await pg.waitForTimeout(250);
+let hr = await hashRows();
+rec('hash', '9 algorithms listed', Object.keys(hr).length === 9, Object.keys(hr).join());
+rec('hash', 'SHA-256 of "abc"', hr['SHA-256'][1] === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+rec('hash', 'BLAKE3-256 of "abc"', hr['BLAKE3-256'][1] === '6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85');
+rec('hash', 'SHA-1 and MD5 marked legacy', /legacy/.test(hr['SHA-1'][2]) && /legacy/.test(hr['MD5'][2]));
+await pg.fill('#hashCompare', 'BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD'); await pg.waitForTimeout(250);
+hr = await hashRows();
+rec('hash', 'compare: matching line highlighted', /match/.test(hr['SHA-256'][2]) && /matches SHA-256/.test(await T('hashSummary')), await T('hashSummary'));
+await pg.fill('#hashCompare', 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ae'); await pg.waitForTimeout(250);
+rec('hash', 'compare: one digit off matches nothing', /does not match any line/.test(await T('hashSummary')), await T('hashSummary'));
+await pg.fill('#hashCompare', '');
+await pg.check('#hashB64'); await pg.waitForTimeout(100);
+hr = await hashRows();
+rec('hash', 'base64 view', hr['SHA-256'][1] === Buffer.from('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', 'hex').toString('base64') && (await T('hashValTh')) === 'Base64');
+await pg.uncheck('#hashB64');
+await pg.fill('#hashText', 'what do ya want for nothing?'); await pg.fill('#hmacKey', 'Jefe'); await pg.waitForTimeout(250);
+hr = await hashRows();
+rec('hash', 'HMAC-SHA-256 RFC 4231 test case 2', hr['HMAC-SHA-256'] && hr['HMAC-SHA-256'][1] === '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843', JSON.stringify(hr['HMAC-SHA-256']));
+rec('hash', 'HMAC mode lists only the 5 HMAC hashes', Object.keys(hr).length === 5 && !hr['HMAC-MD5'], Object.keys(hr).join());
+await pg.fill('#hashText', 'Hi There'); await pg.fill('#hmacKey', '0b'.repeat(20)); await pg.check('#hmacKeyHex'); await pg.waitForTimeout(250);
+hr = await hashRows();
+rec('hash', 'hex key: HMAC-SHA-512 RFC 4231 test case 1', hr['HMAC-SHA-512'] && hr['HMAC-SHA-512'][1] === '87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854');
+await pg.fill('#hmacKey', 'xyz'); await pg.waitForTimeout(250);
+rec('hash', 'bad hex key explained', /not valid hex/.test(await errOf('hashErr')), await errOf('hashErr'));
+await pg.uncheck('#hmacKeyHex'); await pg.fill('#hmacKey', ''); await pg.waitForTimeout(200);
+const hfile = nodeCrypto.randomBytes(2.5 * 1024 * 1024);
+await pg.setInputFiles('#hashFile', { name: 'image.iso', mimeType: 'application/octet-stream', buffer: hfile });
+for (let i = 0; i < 50; i++) { if (/the file image\.iso/.test(await T('hashSummary'))) break; await pg.waitForTimeout(100); }
+hr = await hashRows();
+rec('hash', '2.5 MB file: SHA-256, SHA3-512 and BLAKE2b match Node/OpenSSL', hr['SHA-256'][1] === nodeCrypto.createHash('sha256').update(hfile).digest('hex') && hr['SHA3-512'][1] === nodeCrypto.createHash('sha3-512').update(hfile).digest('hex') && hr['BLAKE2b-512'][1] === nodeCrypto.createHash('blake2b512').update(hfile).digest('hex'), await T('hashSummary'));
+await pg.click('#hashFileNote button'); await pg.waitForTimeout(250);
+rec('hash', '"Use the text instead" goes back to the text', /bytes of text/.test(await T('hashSummary')), await T('hashSummary'));
+
+/* ---------------- Password generator ---------------- */
+const pwOut = () => pg.inputValue('#pwOut');
+let pw1 = await pwOut();
+rec('password', 'default: 20 characters with all four kinds', pw1.length === 20 && /[a-z]/.test(pw1) && /[A-Z]/.test(pw1) && /\d/.test(pw1) && /[^A-Za-z0-9]/.test(pw1), pw1);
+await pg.click('#pwGenBtn');
+rec('password', 'new password each press', (await pwOut()) !== pw1);
+await pg.$eval('#pwLen', e => { e.value = '64'; e.dispatchEvent(new Event('input', { bubbles: true })); });
+rec('password', 'length slider', (await pwOut()).length === 64 && (await T('pwLenVal')) === '64');
+await pg.uncheck('#pwSymbols'); await pg.check('#pwNoLook');
+let many = '';
+for (let i = 0; i < 40; i++) { await pg.click('#pwGenBtn'); many += await pwOut(); }
+rec('password', 'no symbols and no look-alikes over 40 passwords', /^[A-Za-z0-9]+$/.test(many) && !/[Il1O0o]/.test(many));
+rec('password', 'entropy line', /^About \d+ bits of randomness/.test(await T('pwBits')), await T('pwBits'));
+for (const id of ['#pwLower', '#pwUpper', '#pwDigits']) await pg.uncheck(id);
+rec('password', 'no kinds chosen: asks for one', /Pick at least one kind/.test(await errOf('pwErr')) && (await pwOut()) === '', await errOf('pwErr'));
+for (const id of ['#pwLower', '#pwUpper', '#pwDigits', '#pwSymbols']) await pg.check(id);
+await pg.uncheck('#pwNoLook');
+}
+
 /* ---------------- Network planning tools ---------------- */
 await pg.click('#modeSubnet'); await pg.waitForTimeout(200);
 const rowsOf = (id) => pg.$$eval('#' + id + ' tr', trs => trs.map(tr => [...tr.children].map(td => td.textContent)));
@@ -562,6 +722,8 @@ await overflow('Subnet');
 await mob.screenshot({ path: OUT + '/m-subnet.png', fullPage: true });
 await mob.click('#modeCrypto'); await mob.waitForTimeout(300);
 await mob.click('#pqGenBtn');
+await mob.click('#sigGenBtn');
+await mob.fill('#hashText', 'abc');
 await overflow('Crypto & Steganography');
 await mob.screenshot({ path: OUT + '/m-crypto.png', fullPage: true });
 rec('layout', 'no script errors on phone page', merrs.length === 0, merrs.join(' | '));
