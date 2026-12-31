@@ -573,6 +573,51 @@ for (const alg of ['ML-DSA-65', 'Ed25519']) {
 }
 await pg.fill('#sigPriv', 'AAAA'); await pg.click('#sigSignBtn');
 rec('sign', 'bad private key explained', /4,032 bytes.*32 bytes/.test(await errOf('sigErr')), await errOf('sigErr'));
+// password-locked signing keys
+for (const alg of ['ML-DSA-65', 'Ed25519']) {
+  await pg.selectOption('#sigAlg', alg); await pg.click('#sigGenBtn');
+  const raw = b64(await pg.inputValue('#sigPriv')), pk = b64(await pg.inputValue('#sigPub'));
+  await pg.fill('#sigKeyPass', 'key passphrase 2026');
+  await pg.click('#sigLockBtn');
+  for (let i = 0; i < 60; i++) { if (!(await pg.$eval('#sigLockNote', e => e.hidden)) || !(await pg.$eval('#sigErr', e => e.hidden))) break; await pg.waitForTimeout(100); }
+  const locked = b64(await pg.inputValue('#sigPriv'));
+  rec('sign', alg + ' locked key: v2 header, type 05, Argon2id, ' + (raw.length + 55) + ' bytes', locked.length === raw.length + 39 + 16 && locked.subarray(0, 11).toString('hex') === '4858020502' + '000100000301', locked.length + ' ' + locked.subarray(0, 11).toString('hex'));
+  const lk = await argonKey('key passphrase 2026', locked.subarray(11, 27), 65536, 3, 1);
+  const un = Buffer.from(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: locked.subarray(27, 39), additionalData: locked.subarray(0, 39) }, lk, locked.subarray(39)));
+  rec('sign', alg + ' locked key unlocks independently in Node to the same key', Buffer.compare(un, raw) === 0);
+  rec('sign', alg + ' raw key bytes do not appear in the locked key', !locked.includes(raw.subarray(0, 16)));
+  await pg.fill('#sigMsg', 'signed with a locked key');
+  await pg.fill('#sigOut', '');
+  await pg.click('#sigSignBtn');
+  for (let i = 0; i < 60; i++) { if ((await pg.inputValue('#sigOut')) || !(await pg.$eval('#sigErr', e => e.hidden))) break; await pg.waitForTimeout(100); }
+  const ls = b64(await pg.inputValue('#sigOut'));
+  const lok = alg === 'Ed25519' ? nodeCrypto.verify(null, Buffer.from('signed with a locked key'), nodeCrypto.createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), pk]), format: 'der', type: 'spki' }), ls) : ml_dsa65.verify(ls, Buffer.from('signed with a locked key'), pk);
+  rec('sign', alg + ' signing with the locked key and its password gives a valid signature', lok, await errOf('sigErr'));
+  await pg.fill('#sigKeyPass', 'wrong one'); await pg.fill('#sigOut', '');
+  await pg.click('#sigSignBtn');
+  for (let i = 0; i < 60; i++) { if (!(await pg.$eval('#sigErr', e => e.hidden))) break; await pg.waitForTimeout(100); }
+  rec('sign', alg + ' wrong key password: plain error, no signature', /wrong key password/.test(await errOf('sigErr')) && (await pg.inputValue('#sigOut')) === '', await errOf('sigErr'));
+  await pg.fill('#sigKeyPass', '');
+  await pg.click('#sigSignBtn'); await pg.waitForTimeout(100);
+  rec('sign', alg + ' locked key without a password asks for it', /locked\. Enter its key password/.test(await errOf('sigErr')), await errOf('sigErr'));
+  await pg.fill('#sigKeyPass', 'x'); await pg.click('#sigLockBtn'); await pg.waitForTimeout(100);
+  rec('sign', alg + ' locking twice is refused', /already locked/.test(await errOf('sigErr')), await errOf('sigErr'));
+}
+{
+  // An X-Wing locked key (type 02) is not taken as a signing key, and vice versa.
+  const xwLocked = Buffer.from(await pg.evaluate(async () => Array.from(await globalThis.HEXANVIL_PW.seal('pw', crypto.getRandomValues(new Uint8Array(32)), 2))));
+  await pg.fill('#sigPriv', xwLocked.toString('base64')); await pg.fill('#sigKeyPass', 'pw'); await pg.fill('#sigMsg', 'm');
+  await pg.click('#sigSignBtn'); await pg.waitForTimeout(150);
+  rec('sign', 'a locked X-Wing key is not accepted for signing', /Paste a private key first/.test(await errOf('sigErr')), await errOf('sigErr'));
+  await pg.fill('#sigKeyPass', '');
+  // unlocked keys still work
+  await pg.selectOption('#sigAlg', 'Ed25519'); await pg.click('#sigGenBtn');
+  await pg.click('#sigSignBtn'); await pg.waitForTimeout(150); await pg.click('#sigVerifyBtn');
+  rec('sign', 'unlocked keys still sign and verify', /^Valid /.test(await sigOk()), await sigOk());
+  await pg.fill('#sigKeyPass', 'short');
+  rec('sign', 'weak key password hint', /short/.test(await pg.$eval('#sigKeyPassHint', e => e.hidden ? '' : e.textContent)));
+  await pg.fill('#sigKeyPass', '');
+}
 // sign a file
 await pg.selectOption('#sigAlg', 'ML-DSA-65'); await pg.click('#sigGenBtn');
 const sfile = nodeCrypto.randomBytes(70000);

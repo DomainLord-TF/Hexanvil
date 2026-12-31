@@ -12,6 +12,7 @@ const TE = new TextEncoder();
 const randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
 const num = (n) => n.toLocaleString("en-US");
 const TYPE_FILE = 0x04;
+const TYPE_SIGN_KEY = 0x05; // password-locked ML-DSA-65 or Ed25519 private key
 
 function show(el, msg) { el.textContent = msg; el.hidden = !msg; }
 function sizeLabel(n) {
@@ -114,23 +115,54 @@ function initSignatures() {
     if (!f) return Promise.resolve({ bytes: TE.encode(msg.value), what: "message" });
     return readFile(f).then((b) => ({ bytes: b, what: "file " + f.name }));
   }
+  const PW = globalThis.HEXANVIL_PW;
+  const keyPass = $("sigKeyPass"), lockNote = $("sigLockNote");
+  keyPass.addEventListener("input", () => show($("sigKeyPassHint"), PW.weakNote(keyPass.value)));
+  /** The raw private key, unlocking it with the key password if it is locked. */
+  function privateKey() {
+    const raw = fromB64(priv.value);
+    if (raw && PW.isV2(raw, TYPE_SIGN_KEY)) {
+      if (!keyPass.value) return Promise.reject(new Error("This private key is locked. Enter its key password above to sign."));
+      return PW.open(keyPass.value, raw, TYPE_SIGN_KEY, false).then((k) => {
+        if (!sigAlgFor("sk", k.length)) throw new Error("This locked key does not hold an ML-DSA-65 or Ed25519 private key.");
+        return k;
+      }, () => { throw new Error("Could not unlock the private key — wrong key password, or the key was changed."); });
+    }
+    if (!raw || !sigAlgFor("sk", raw.length)) return Promise.reject(new Error("Paste a private key first: an ML-DSA-65 key is 4,032 bytes and an Ed25519 key is 32 bytes, in base64, or a key locked here with a password."));
+    return Promise.resolve(raw);
+  }
+  $("sigLockBtn").addEventListener("click", () => {
+    clear(); show(lockNote, "");
+    const raw = fromB64(priv.value);
+    if (raw && PW.isV2(raw, TYPE_SIGN_KEY)) { show(err, "This private key is already locked with a password."); return; }
+    const a = raw && sigAlgFor("sk", raw.length);
+    if (!a) { show(err, "Generate or paste an ML-DSA-65 or Ed25519 private key first."); return; }
+    if (!keyPass.value) { show(err, "Enter a key password to lock the private key with."); return; }
+    const btn = $("sigLockBtn"); btn.disabled = true;
+    PW.seal(keyPass.value, raw, TYPE_SIGN_KEY).then((blob) => {
+      priv.value = toB64(blob);
+      show(lockNote, "The " + a + " private key is now locked with your key password (Argon2id + AES-256-GCM). Copy and store this locked version; signing asks for the password each time.");
+    }).catch(() => show(err, "The browser could not lock the key.")).finally(() => { btn.disabled = false; });
+  });
   $("sigGenBtn").addEventListener("click", () => {
-    clear();
+    clear(); show(lockNote, "");
     const k = sigKeygen(alg.value);
     pub.value = toB64(k.publicKey); priv.value = toB64(k.secretKey); out.value = "";
     show(ok, "New " + alg.value + " keypair: a " + num(k.publicKey.length) + "-byte public key and a " + num(k.secretKey.length) + "-byte private key.");
   });
   $("sigSignBtn").addEventListener("click", () => {
     clear();
-    const sk = fromB64(priv.value);
-    const a = sk && sigAlgFor("sk", sk.length);
-    if (!a) { show(err, "Paste a private key first: an ML-DSA-65 key is 4,032 bytes and an Ed25519 key is 32 bytes, in base64."); return; }
-    message().then(({ bytes, what }) => {
-      if (!getFile() && !msg.value) { show(err, "Type a message or choose a file to sign."); return; }
-      const s = sign(a, bytes, sk);
-      out.value = toB64(s);
-      show(ok, "Signed the " + what + " with " + a + ". The signature is " + num(s.length) + " bytes.");
-    }).catch(() => show(err, "That file is too big or could not be read. Files up to 200 MB can be signed here."));
+    if (!getFile() && !msg.value) { show(err, "Type a message or choose a file to sign."); return; }
+    const btn = $("sigSignBtn"); btn.disabled = true;
+    privateKey().then((sk) => {
+      const a = sigAlgFor("sk", sk.length);
+      return message().then(({ bytes, what }) => {
+        const s = sign(a, bytes, sk);
+        sk.fill(0);
+        out.value = toB64(s);
+        show(ok, "Signed the " + what + " with " + a + ". The signature is " + num(s.length) + " bytes.");
+      }, () => { throw new Error("That file is too big or could not be read. Files up to 200 MB can be signed here."); });
+    }).catch((e) => show(err, e.message)).finally(() => { btn.disabled = false; });
   });
   $("sigVerifyBtn").addEventListener("click", () => {
     clear();

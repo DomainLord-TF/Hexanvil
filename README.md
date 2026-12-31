@@ -48,7 +48,8 @@ already used by many unrelated projects. There is no server component.
   - File encryption with the same Argon2id + AES-256-GCM format, as a `.hxe`
     file with the original name sealed inside (files up to 200 MB).
   - Signing and verifying text or files with ML-DSA-65 (FIPS 204,
-    post-quantum) or Ed25519 (RFC 8032), in standard raw key formats.
+    post-quantum) or Ed25519 (RFC 8032), in standard raw key formats, with
+    optional password locking for the private key.
   - Hashes (SHA-2, SHA-3, BLAKE2b, BLAKE3, plus SHA-1 and MD5 for old
     checksums) and HMAC for text or files, with a checksum comparison.
   - A password generator using the browser's cryptographic random generator,
@@ -83,7 +84,7 @@ already used by many unrelated projects. There is no server component.
 | | | |
 |:---:|:---:|:---:|
 | [![AES-256-GCM](docs/screenshots/crypto-aes.png)](docs/screenshots/crypto-aes.png)<br>**Password encryption**<br>AES-256-GCM with an Argon2id-derived key, as one base64 blob. | [![X-Wing](docs/screenshots/crypto-mlkem.png)](docs/screenshots/crypto-mlkem.png)<br>**Post-quantum sealing**<br>X-Wing (ML-KEM-768 + X25519) keypair, then a message sealed to the public key. | [![TC-9](docs/screenshots/crypto-tc9.png)](docs/screenshots/crypto-tc9.png)<br>**TC-9 playground**<br>A teaching cipher to experiment with. Not for real data. |
-| [![File encryption](docs/screenshots/crypto-file.png)](docs/screenshots/crypto-file.png)<br>**File encryption**<br>Any file up to 200 MB into a password-protected .hxe file, name hidden inside. | [![Signatures](docs/screenshots/crypto-sign.png)](docs/screenshots/crypto-sign.png)<br>**Sign and verify**<br>ML-DSA-65 or Ed25519 signatures for a message or a file. | [![Hash and HMAC](docs/screenshots/crypto-hash.png)](docs/screenshots/crypto-hash.png)<br>**Hash and HMAC**<br>Nine hashes at once, HMAC with a key, and a checksum match check. |
+| [![File encryption](docs/screenshots/crypto-file.png)](docs/screenshots/crypto-file.png)<br>**File encryption**<br>Any file up to 200 MB into a password-protected .hxe file, name hidden inside. | [![Signatures](docs/screenshots/crypto-sign.png)](docs/screenshots/crypto-sign.png)<br>**Sign and verify**<br>ML-DSA-65 or Ed25519 signatures for a message or a file; private keys can be password-locked. | [![Hash and HMAC](docs/screenshots/crypto-hash.png)](docs/screenshots/crypto-hash.png)<br>**Hash and HMAC**<br>Nine hashes at once, HMAC with a key, and a checksum match check. |
 | [![Password generator](docs/screenshots/crypto-password.png)](docs/screenshots/crypto-password.png)<br>**Password generator**<br>Crypto-grade random passwords with an entropy estimate. | [![Steganography](docs/screenshots/steganography.png)](docs/screenshots/steganography.png)<br>**Steganography**<br>Hide text in a PNG or JPG cover, optionally encrypted first; download the PNG. | |
 
 ### On a phone
@@ -114,7 +115,7 @@ bunx serve client/dist
 
 The same checks that run on every push can be run locally: 70 known-answer
 tests for the crypto, 24 crypto tool tests cross-checked against OpenSSL, 52
-unit and property tests for the network planning tools, and 259 browser checks
+unit and property tests for the network planning tools, and 276 browser checks
 covering the converter, the subnet calculators, the network planning tools,
 the crypto tools, steganography, phone layout and network use:
 

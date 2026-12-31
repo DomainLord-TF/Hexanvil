@@ -296,3 +296,4 @@ footer p { margin: 0 0 6px; }
 .sig-bad { color: #fca5a5; }
 .check-grid .wide { grid-column: 1 / -1; }
 .hash-table td:first-child { white-space: nowrap; }
+#sigLockNote, #pqLockNote { margin: 0 0 14px; }

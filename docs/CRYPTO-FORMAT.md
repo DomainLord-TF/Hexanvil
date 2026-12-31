@@ -13,10 +13,11 @@ Every v2 blob starts with a 4-byte header prefix: `48 58` ("HX"), the version
 | `02` | ML-KEM-768 private key protected with a password |
 | `03` | Steganography payload encrypted with a password |
 | `04` | File encrypted with a password (written as raw bytes, `.hxe`) |
+| `05` | ML-DSA-65 or Ed25519 signing private key protected with a password |
 | `10` | Message sealed to an older ML-KEM-768 public key |
 | `11` | Message sealed to an X-Wing (ML-KEM-768 + X25519) public key |
 
-### Password blobs (types 01, 02, 03, 04)
+### Password blobs (types 01 to 05)
 
 New blobs use Argon2id (`kdf` = `02`):
 
@@ -96,6 +97,12 @@ other tools can read them. The algorithm is told apart by length:
 | Ed25519 (RFC 8032) | 32 bytes | 32 bytes (seed) | 64 bytes |
 
 A file is signed over its exact bytes; a typed message over its UTF-8 bytes.
+
+A signing private key can be locked with a key password: it becomes a type
+`05` password blob whose plaintext is the raw private key (4,032 bytes for
+ML-DSA-65, 32 bytes for Ed25519). Signing asks for the key password and
+unlocks the key only for that signature. Type `05` is kept apart from the
+X-Wing key type `02`, so a locked key cannot be used by the wrong tool.
 
 ### Steganography payload
 
