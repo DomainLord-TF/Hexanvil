@@ -121,6 +121,16 @@ async function v4(ip) { await pg.fill('#ipInput', ip); }
 await v4('192.168.1.10/24');
 let got = { n: await T('rNetwork'), bc: await T('rBroadcast'), m: await pg.inputValue('#maskInput'), w: await T('rWildcard'), f: await T('rFirst'), l: await T('rLast'), t: await T('rTotal'), u: await T('rUsable'), c: await T('rClass'), ty: await T('rType') };
 rec('ipv4', '192.168.1.10/24 basics', got.n === '192.168.1.0/24' && got.bc === '192.168.1.255' && got.m === '255.255.255.0' && got.w === '0.0.0.255' && got.f === '192.168.1.1' && got.l === '192.168.1.254' && got.t === '256' && got.u === '254' && got.c === 'C' && /192\.168/.test(got.ty), JSON.stringify(got));
+{
+  // Address type value must not break inside a number ("19" / "2.168..."): each word stays on one line.
+  const split = await pg.$eval('#rType', el => {
+    const node = el.firstChild; const text = node.textContent; const bad = [];
+    const re = /[0-9][0-9./]*[0-9]/g; let m;
+    while ((m = re.exec(text))) { const r = document.createRange(); r.setStart(node, m.index); r.setEnd(node, m.index + m[0].length); const tops = new Set(Array.from(r.getClientRects()).map(x => Math.round(x.top))); if (tops.size > 1) bad.push(m[0]); }
+    return bad;
+  });
+  rec('ipv4', 'address type does not split a number across lines', split.length === 0, split.join(', '));
+}
 await v4('203.0.113.77/20');
 rec('ipv4', '203.0.113.77/20', (await T('rNetwork')) === '203.0.112.0/20' && (await T('rBroadcast')) === '203.0.127.255' && (await pg.inputValue('#maskInput')) === '255.255.240.0' && (await T('rUsable')) === '4,094', `${await T('rNetwork')} ${await T('rBroadcast')} ${await T('rUsable')}`);
 await v4('10.20.30.40');
@@ -199,6 +209,8 @@ rows = await pg.$$eval('#split6Body tr', t => t.length);
 rec('ipv6', 'split count 3 -> 4 x /50', rows === 4 && (await pg.inputValue('#split6Prefix')) === '50', `rows ${rows} prefix ${await pg.inputValue('#split6Prefix')}`);
 await pg.fill('#split6Prefix', '40');
 rec('ipv6', 'split prefix shorter than base rejected', await pg.$eval('#split6Err', e => !e.hidden));
+await v6('2001:db8:abcd::/56');
+rec('ipv6', 'changing the base prefix keeps the subnet count (4 x /58)', (await pg.inputValue('#split6Count')) === '4' && (await pg.inputValue('#split6Prefix')) === '58' && (await pg.$$eval('#split6Body tr', t => t.length)) === 4, `count ${await pg.inputValue('#split6Count')} prefix ${await pg.inputValue('#split6Prefix')}`);
 const blocks = await pg.$$eval('#v6Blocks .vb-hex', e => e.map(x => x.textContent));
 rec('ipv6', 'per-block view', blocks.length === 8 && blocks[1] === '0db8', blocks.join(':'));
 
@@ -306,6 +318,7 @@ await setCover(makePng(80, 60), 'cover.png', 'image/png');
 await pg.fill('#stegMsg', ''); await pg.waitForTimeout(200);
 const cap = await pg.textContent('#stegCap');
 rec('steg', 'capacity readout (80x60 -> 1,796 bytes)', /80×60/.test(cap) && /1,796 bytes/.test(cap), cap);
+rec('steg', 'capacity readout uses singular "1 byte"', /needs 1 byte —/.test(cap) && !/\b1 bytes\b/.test(cap), cap);
 let png = await hide(msg);
 rec('steg', 'hide in PNG produces PNG download', !!png && png.subarray(1, 4).toString() === 'PNG', await errOf('stegErr'));
 fs.writeFileSync(OUT + '/stego.png', png);

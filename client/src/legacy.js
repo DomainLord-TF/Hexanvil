@@ -852,7 +852,7 @@ export function initHexanvil() {
       }
 
       var v6 = { addr: parseIPv6("2001:db8::1"), prefix: 64 };
-      var split6PrefixState = 66;
+      var split6Bits = 2; /* extra prefix bits for the split: 2 bits = 4 subnets; kept when the base prefix changes */
 
       function showV6Err(msg) { sEls.v6Err.textContent = msg; sEls.v6Err.hidden = false; if (sEls.v6OutWrap) sEls.v6OutWrap.hidden = true; }
       function render6(source) {
@@ -903,9 +903,7 @@ export function initHexanvil() {
         var p = v6.prefix;
         var hb = BigInt(128 - p);
         var base = p === 0 ? 0n : (v6.addr >> hb) << hb;
-        if (split6PrefixState < p) split6PrefixState = p;
-        if (split6PrefixState > 128) split6PrefixState = 128;
-        var sp = split6PrefixState;
+        var sp = Math.min(128, p + split6Bits);
         sEls.split6Base.textContent = formatIPv6(base) + "/" + p;
         sEls.split6Prefix.min = p;
         var expDiff = sp - p;
@@ -970,7 +968,7 @@ export function initHexanvil() {
         var needed = n === 1n ? 0 : (n - 1n).toString(2).length;
         if (v6.prefix + needed > 128) { sEls.split6Err.textContent = "That many subnets do not fit — a /128 is the smallest IPv6 subnet (a single address)."; sEls.split6Err.hidden = false; return; }
         sEls.split6Err.hidden = true;
-        split6PrefixState = v6.prefix + needed;
+        split6Bits = needed;
         renderSplit6("count");
       });
       sEls.split6Prefix.addEventListener("input", function () {
@@ -979,7 +977,7 @@ export function initHexanvil() {
         if (p < v6.prefix) { sEls.split6Err.textContent = "The new prefix must be /" + v6.prefix + " or longer — subnets are smaller than the base network."; sEls.split6Err.hidden = false; return; }
         if (p > 128) { sEls.split6Err.textContent = "The new prefix cannot be longer than /128."; sEls.split6Err.hidden = false; return; }
         sEls.split6Err.hidden = true;
-        split6PrefixState = p;
+        split6Bits = p - v6.prefix;
         renderSplit6("prefix");
       });
 
@@ -1248,6 +1246,7 @@ export function initHexanvil() {
         var msg = TE.encode(xEls.stegMsg.value).length;
         return xEls.stegPass.value ? (1 + 16 + 12 + msg + 16) : (1 + msg);
       }
+      function plural(n, one, many) { return n.toLocaleString("en-US") + " " + (n === 1 ? one : many); }
       function updateStegCap() {
         if (!stegImg) { xEls.stegCap.textContent = "Choose an image to see how much text it can hold."; xEls.stegCap.classList.remove("over"); return; }
         var total = stegCapacityBytes(stegImg);
@@ -1256,11 +1255,11 @@ export function initHexanvil() {
         var msgLen = xEls.stegMsg.value.length;
         xEls.stegCap.innerHTML = "";
         xEls.stegCap.appendChild(document.createTextNode("This image (" + stegImg.data.width + "×" + stegImg.data.height + ") can hold "));
-        var a = document.createElement("span"); a.className = "mono"; a.textContent = usable.toLocaleString("en-US") + " bytes"; xEls.stegCap.appendChild(a);
+        var a = document.createElement("span"); a.className = "mono"; a.textContent = plural(usable, "byte", "bytes"); xEls.stegCap.appendChild(a);
         xEls.stegCap.appendChild(document.createTextNode(" of payload. Your message is "));
-        var b = document.createElement("span"); b.className = "mono"; b.textContent = msgLen.toLocaleString("en-US") + " characters"; xEls.stegCap.appendChild(b);
+        var b = document.createElement("span"); b.className = "mono"; b.textContent = plural(msgLen, "character", "characters"); xEls.stegCap.appendChild(b);
         xEls.stegCap.appendChild(document.createTextNode(" and needs "));
-        var c = document.createElement("span"); c.className = "mono"; c.textContent = need.toLocaleString("en-US") + " bytes"; xEls.stegCap.appendChild(c);
+        var c = document.createElement("span"); c.className = "mono"; c.textContent = plural(need, "byte", "bytes"); xEls.stegCap.appendChild(c);
         xEls.stegCap.appendChild(document.createTextNode(need > usable ? " — too long for this image." : " — fits."));
         xEls.stegCap.classList.toggle("over", need > usable);
       }

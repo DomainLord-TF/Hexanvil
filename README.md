@@ -89,7 +89,7 @@ bunx serve client/dist
 
 ### Run the checks
 
-The same browser checks that run on every push (172 of them, covering the
+The same browser checks that run on every push (175 of them, covering the
 converter, both subnet calculators, the crypto tools, steganography, phone
 layout and network use) can be run locally:
 

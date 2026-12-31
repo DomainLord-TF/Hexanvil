@@ -182,7 +182,7 @@ main { max-width: 1060px; margin: 0 auto; padding: 20px 16px 40px; }
 .kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 8px; margin-top: 16px; }
 .kv .item { background: var(--panel-3); border: 1px solid var(--line-soft); border-radius: 10px; padding: 10px 12px; }
 .kv .k { font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted-2); font-weight: 600; }
-.kv .v { font-family: "JetBrains Mono", monospace; font-size: 0.98rem; color: var(--text); word-break: break-all; margin-top: 3px; }
+.kv .v { font-family: "JetBrains Mono", monospace; font-size: 0.98rem; color: var(--text); overflow-wrap: anywhere; margin-top: 3px; }
 .sub-note { margin: 12px 0 0; font-size: 0.88rem; color: var(--violet); }
 .bin-block { margin-top: 14px; background: var(--panel-3); border: 1px solid var(--line-soft); border-radius: 10px; padding: 12px 14px; }
 .bin-row { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding: 3px 0; }
