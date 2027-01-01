@@ -1,0 +1,129 @@
+/* Hexanvil "Neon Grid" look. Loaded after theme.css and overrides it.
+   Fonts are bundled with the app (SIL Open Font License, see
+   client/src/assets/fonts/LICENSES.md), so nothing is fetched from another site
+   and the offline app keeps its look. */
+@font-face { font-family: "Orbitron"; font-style: normal; font-weight: 400 900; font-display: swap; src: url("./assets/fonts/orbitron-latin.woff2") format("woff2"); }
+@font-face { font-family: "Rajdhani"; font-style: normal; font-weight: 500; font-display: swap; src: url("./assets/fonts/rajdhani-500-latin.woff2") format("woff2"); }
+@font-face { font-family: "Rajdhani"; font-style: normal; font-weight: 600; font-display: swap; src: url("./assets/fonts/rajdhani-600-latin.woff2") format("woff2"); }
+@font-face { font-family: "Rajdhani"; font-style: normal; font-weight: 700; font-display: swap; src: url("./assets/fonts/rajdhani-700-latin.woff2") format("woff2"); }
+@font-face { font-family: "Share Tech Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("./assets/fonts/sharetechmono-latin.woff2") format("woff2"); }
+:root {
+  --bg: #06030d; --bg-2: #0d0620; --panel: #0b0718; --panel-2: #120a26; --panel-3: #09051a;
+  --line: #3a1d6e; --line-soft: #241244;
+  --cyan: #00f0ff; --cyan-dim: #008c99; --violet: #ff2a6d; --text: #eafcff; --muted: #a9b3d6; --muted-2: #7f6fb0; --good: #39ff88;
+  --neon-y: #f9f002; --radius: 0px;
+}
+html, body { background: var(--bg) !important; }
+body {
+  font-family: "Rajdhani", system-ui, sans-serif !important; font-size: 17px; letter-spacing: 0.01em;
+  background:
+    radial-gradient(900px 500px at 85% -10%, rgba(255,42,109,0.22), transparent 60%),
+    radial-gradient(800px 500px at -10% 10%, rgba(0,240,255,0.16), transparent 60%),
+    linear-gradient(rgba(0,240,255,0.045) 1px, transparent 1px) 0 0 / 100% 44px,
+    linear-gradient(90deg, rgba(0,240,255,0.045) 1px, transparent 1px) 0 0 / 44px 100%,
+    var(--bg) !important;
+}
+body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 60;
+  background: repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 3px); mix-blend-mode: overlay; }
+main { position: relative; }
+.lede h1 {
+  font-family: "Orbitron", sans-serif !important; font-weight: 800; font-size: 3.1rem !important; letter-spacing: 0.08em; text-transform: uppercase;
+  color: #fff; text-shadow: 2px 0 var(--violet), -2px 0 var(--cyan), 0 0 24px rgba(0,240,255,0.45);
+}
+.lede h1 .accent { color: var(--cyan) !important; }
+.lede h1::after { content: "// NEON GRID"; content: "// NEON GRID" / ""; display: inline-block; margin-left: 16px; vertical-align: middle; font: 600 0.78rem "Share Tech Mono", monospace;
+  letter-spacing: 0.18em; color: var(--neon-y); border: 1px solid var(--neon-y); padding: 3px 8px; text-shadow: none; transform: translateY(-6px); }
+.lede .tagline { font-family: "Share Tech Mono", monospace !important; color: var(--violet) !important; letter-spacing: 0.35em !important; text-transform: uppercase; }
+.lede p { color: var(--muted) !important; font-size: 1.05rem !important; }
+.mode-switch { gap: 10px !important; }
+.mode-btn {
+  font-family: "Orbitron", sans-serif !important; font-size: 0.82rem !important; letter-spacing: 0.14em; text-transform: uppercase;
+  background: linear-gradient(180deg, rgba(18,10,38,0.9), rgba(9,5,26,0.9)) !important; border: 1px solid var(--line) !important; border-radius: 0 !important;
+  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+  color: var(--muted) !important;
+}
+.mode-btn[aria-selected="true"] {
+  color: #06030d !important; background: linear-gradient(90deg, var(--cyan), #7df9ff) !important; border-color: var(--cyan) !important;
+  box-shadow: 0 0 22px rgba(0,240,255,0.55) !important;
+}
+.sub-tabs { background: transparent !important; border: none !important; border-bottom: 1px solid var(--line) !important; border-radius: 0 !important; padding: 0 0 0 4px !important; gap: 2px !important; }
+.sub-tab {
+  font-family: "Share Tech Mono", monospace !important; text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.86rem !important;
+  border-radius: 0 !important; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); padding: 10px 20px !important;
+  background: rgba(58,29,110,0.35) !important; color: var(--muted) !important; border: none !important;
+}
+.sub-tab[aria-selected="true"] { background: var(--violet) !important; color: #06030d !important; font-weight: 700; box-shadow: 0 0 18px rgba(255,42,109,0.6); }
+main { counter-reset: mod; }
+.panel {
+  counter-increment: mod;
+  background: linear-gradient(180deg, rgba(18,10,38,0.92), rgba(9,5,26,0.94)) !important;
+  border: 1px solid var(--line) !important; border-radius: 0 !important; position: relative;
+  clip-path: polygon(0 0, calc(100% - 26px) 0, 100% 26px, 100% 100%, 26px 100%, 0 calc(100% - 26px));
+  box-shadow: inset 0 0 0 1px rgba(0,240,255,0.08), inset 0 30px 60px -40px rgba(0,240,255,0.25) !important;
+}
+.panel::before {
+  content: "MOD-" counter(mod, decimal-leading-zero) " // ONLINE"; content: "MOD-" counter(mod, decimal-leading-zero) " // ONLINE" / ""; position: absolute; top: 10px; right: 38px;
+  font: 600 0.7rem "Share Tech Mono", monospace; letter-spacing: 0.2em; color: var(--good); opacity: 0.85;
+}
+.panel::after { content: ""; position: absolute; left: 0; top: 0; width: 120px; height: 3px; background: linear-gradient(90deg, var(--violet), transparent); }
+.panel h2 {
+  font-family: "Orbitron", sans-serif !important; text-transform: uppercase; letter-spacing: 0.12em; font-size: 1rem !important; color: #fff !important;
+  padding-left: 12px; border-left: 3px solid var(--cyan);
+}
+.crypto-note, .au-note { color: var(--muted) !important; }
+.crypto-note strong { color: var(--cyan) !important; }
+label, .field label, .sub-field label, .crypto-field label, .kv .k, .cat-label, .cvss-metric .k {
+  font-family: "Share Tech Mono", monospace !important; color: var(--violet) !important; letter-spacing: 0.16em !important;
+}
+input[type="text"], input[type="password"], input[type="number"], textarea, select, .field input, .tool-select, .field select {
+  background: rgba(3,1,10,0.85) !important; border: 1px solid var(--line) !important; border-bottom: 2px solid var(--cyan) !important;
+  border-radius: 0 !important; color: #eafcff !important; font-family: "Share Tech Mono", monospace !important; caret-color: var(--violet);
+}
+.field input { font-size: 1.7rem !important; color: var(--cyan) !important; text-shadow: 0 0 10px rgba(0,240,255,0.5); }
+.kv .item { background: rgba(3,1,10,0.7) !important; border: 1px solid var(--line-soft) !important; border-left: 3px solid var(--violet) !important; border-radius: 0 !important; }
+.kv .v { font-family: "Share Tech Mono", monospace !important; color: var(--cyan) !important; font-size: 1.08rem !important; }
+.act-btn, .dl-link {
+  font-family: "Orbitron", sans-serif !important; text-transform: uppercase; letter-spacing: 0.14em; font-size: 0.78rem !important;
+  border-radius: 0 !important; color: #06030d !important; background: var(--neon-y) !important; border: none !important;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  box-shadow: 0 0 18px rgba(249,240,2,0.35);
+}
+.act-btn.secondary { background: transparent !important; color: var(--neon-y) !important; outline: 1px solid var(--neon-y); outline-offset: -1px; box-shadow: none; }
+.copy-btn { border-radius: 0 !important; font-family: "Share Tech Mono", monospace !important; text-transform: uppercase; letter-spacing: 0.1em; border-color: var(--line) !important; color: var(--cyan) !important; background: transparent !important; }
+.cat-btn { border-radius: 0 !important; background: rgba(9,5,26,0.85) !important; border-color: var(--line-soft) !important; font-family: "Rajdhani", sans-serif !important; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.cat-btn[aria-selected="true"] { border-color: var(--violet) !important; box-shadow: 0 0 14px rgba(255,42,109,0.45), inset 0 0 12px rgba(255,42,109,0.2) !important; background: rgba(255,42,109,0.12) !important; }
+.cat-btn[aria-selected="true"] .n { color: var(--violet) !important; }
+.swap-btn { border-radius: 0 !important; transform: rotate(45deg); border-color: var(--violet) !important; background: rgba(255,42,109,0.15) !important; }
+.swap-btn svg { transform: rotate(-45deg); color: var(--violet); }
+.formula { border-radius: 0 !important; border-left: 3px solid var(--neon-y) !important; font-family: "Share Tech Mono", monospace !important; color: var(--neon-y) !important; background: rgba(249,240,2,0.05) !important; }
+.seg button, .cvss-metric .seg button { border-radius: 0 !important; font-family: "Share Tech Mono", monospace !important; }
+.seg button[aria-pressed="true"], .cvss-metric .seg button[aria-checked="true"] { background: var(--cyan) !important; color: #06030d !important; border-color: var(--cyan) !important; box-shadow: 0 0 12px rgba(0,240,255,0.5); }
+.cvss-score .num { font-family: "Orbitron", sans-serif !important; color: #fff; text-shadow: 2px 0 var(--violet), -2px 0 var(--cyan); font-size: 3.4rem !important; }
+.cvss-score .sev { border-radius: 0 !important; font-family: "Orbitron", sans-serif !important; letter-spacing: 0.12em; text-transform: uppercase; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); padding: 6px 18px !important; }
+.sub-table th { font-family: "Share Tech Mono", monospace !important; color: var(--violet) !important; }
+.sub-table td { font-family: "Share Tech Mono", monospace !important; color: #eafcff !important; }
+.sub-table tr:nth-child(odd) td { background: rgba(0,240,255,0.035); }
+.warn-box { border-radius: 0 !important; background: repeating-linear-gradient(135deg, rgba(249,240,2,0.08) 0 12px, rgba(249,240,2,0.02) 12px 24px) !important; border: 1px solid var(--neon-y) !important; }
+.warn-box strong { color: var(--neon-y) !important; }
+.ok-note, .ov-ok { color: var(--good) !important; text-shadow: 0 0 8px rgba(57,255,136,0.5); font-family: "Share Tech Mono", monospace !important; }
+.ov-bad { color: var(--neon-y) !important; font-family: "Share Tech Mono", monospace !important; }
+.err { border-radius: 0 !important; border-color: var(--violet) !important; color: #ffb3c8 !important; background: rgba(255,42,109,0.1) !important; }
+footer { color: var(--muted-2) !important; font-family: "Share Tech Mono", monospace; font-size: 0.82rem; }
+input[type="range"] { accent-color: var(--violet); }
+@media (max-width: 640px) {
+  .panel::before { position: static; display: block; margin: -4px 0 10px; }
+  .lede h1 { font-size: 2.2rem !important; }
+  .lede h1::after { display: block; margin: 8px 0 0; width: max-content; transform: none; }
+}
+
+/* Keyboard focus: the angled corners are cut with clip-path, which would also
+   cut off the focus outline, so a focused control drops the cut and shows a
+   bright yellow ring. */
+.mode-btn:focus-visible, .sub-tab:focus-visible, .act-btn:focus-visible, .dl-link:focus-visible {
+  clip-path: none !important; outline: 3px solid var(--neon-y) !important; outline-offset: 2px !important;
+}
+.cat-btn:focus-visible, .copy-btn:focus-visible, .seg button:focus-visible, .swap-btn:focus-visible { outline: 3px solid var(--neon-y) !important; outline-offset: 2px !important; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--cyan) !important; outline-offset: 0 !important; box-shadow: 0 0 16px rgba(0,240,255,0.45) !important; }
+/* Checkbox rows read as sentences, so they keep plain text instead of the label style. */
+label:has(> input[type="checkbox"]), .check-row label { font-family: "Rajdhani", sans-serif !important; letter-spacing: 0.01em !important; color: var(--text) !important; font-size: 1rem; }
+input[type="checkbox"] { accent-color: var(--cyan); }

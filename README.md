@@ -47,6 +47,9 @@ already used by many unrelated projects. There is no server component.
 - 🗂️ **Tabs, not clutter:** each toolkit has its own row of tabs, so only one
   tool shows at a time. Arrow keys move between tabs, and the last tab you
   used is remembered.
+- 🌃 **Neon Grid look:** a dark cyberpunk style with neon cyan, magenta and
+  yellow, angled panels and tabs, and a faint grid. The fonts ship with the
+  page, so it looks the same offline and contacts no other site.
 - 📲 **Installable app:** add it to the home screen on iPhone or Android, or
   install it on a computer; it then works fully offline.
 - 🔐 **Crypto & steganography demos**, all run locally in your browser:
@@ -134,8 +137,9 @@ bunx serve client/dist
 The same checks that run on every push can be run locally: 70 known-answer
 tests for the crypto, 24 crypto tool tests cross-checked against OpenSSL, 52
 unit and property tests for the network planning tools, 49 calculator tests
-(including all 2,592 CVSS base vectors), and 362 browser checks covering every
-tab, phone layout, the installable app and offline use, and network use:
+(including all 2,592 CVSS base vectors), and 365 browser checks covering every
+tab, phone layout, the look and its bundled fonts, the installable app and
+offline use, and network use:
 
 ```sh
 bun run build
@@ -146,11 +150,10 @@ bun run test
 
 Screenshots and a `results.json` land in `test-results/`.
 
-> **Offline use:** the tools themselves make no network calls (all the crypto
-> code is bundled locally for exactly that reason), but the stylesheet
-> loads the page's fonts from Google Fonts. For a fully offline page, remove
-> the `@import` at the top of `client/src/theme.css` and the page falls back
-> to system fonts.
+> **No outside requests:** the page contacts no other site. The crypto code
+> and the fonts (Orbitron, Rajdhani and Share Tech Mono, under the SIL Open
+> Font License, see `client/src/assets/fonts/LICENSES.md`) are bundled into the
+> build, and a browser check fails if any other host is contacted.
 
 ---
 

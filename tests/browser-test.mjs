@@ -931,9 +931,9 @@ rec('layout', 'no script errors on phone page', merrs.length === 0, merrs.join('
   const cached = await pp.evaluate(async () => { const keys = await caches.keys(); const k = keys.find(n => /^hexanvil-[0-9a-f]{16}$/.test(n)); if (!k) return null; const c = await caches.open(k); return (await c.keys()).map(r => new URL(r.url).pathname.replace(/^\//, '')).sort(); });
   rec('pwa', 'every built file is precached (' + built.length + ' files)', !!cached && built.every(f => cached.includes(f)) && cached.includes(''), JSON.stringify({ built, cached }));
   const head = await pp.evaluate(() => ({ manifest: document.querySelector('link[rel=manifest]')?.getAttribute('href'), theme: document.querySelector('meta[name=theme-color]')?.content, apple: document.querySelector('link[rel=apple-touch-icon]')?.getAttribute('href'), title: document.querySelector('meta[name=apple-mobile-web-app-title]')?.content }));
-  rec('pwa', 'head has the manifest, theme colour and iPhone icon and title', head.manifest === './manifest.webmanifest' && head.theme === '#050914' && head.apple === './icons/apple-touch-icon.png' && head.title === 'Hexanvil', JSON.stringify(head));
+  rec('pwa', 'head has the manifest, theme colour and iPhone icon and title', head.manifest === './manifest.webmanifest' && head.theme === '#06030d' && head.apple === './icons/apple-touch-icon.png' && head.title === 'Hexanvil', JSON.stringify(head));
   const man = await pp.evaluate(async () => (await fetch('./manifest.webmanifest')).json());
-  rec('pwa', 'manifest: name, standalone, relative start and scope for GitHub Pages', man.name === 'Hexanvil' && man.display === 'standalone' && man.start_url === './' && man.scope === './' && man.background_color === '#050914', JSON.stringify(man));
+  rec('pwa', 'manifest: name, standalone, relative start and scope for GitHub Pages', man.name === 'Hexanvil' && man.display === 'standalone' && man.start_url === './' && man.scope === './' && man.background_color === '#06030d', JSON.stringify(man));
   const sizes = await pp.evaluate(async (icons) => Promise.all(icons.map(i => new Promise(res => { const im = new Image(); im.onload = () => res(i.sizes + ' ' + im.naturalWidth + 'x' + im.naturalHeight + ' ' + i.purpose); im.onerror = () => res('error ' + i.src); im.src = i.src; }))), man.icons);
   rec('pwa', 'manifest icons load at their stated sizes, one maskable', sizes.every(s => { const [st, got] = s.split(' '); return st === got; }) && sizes.some(s => s.endsWith('maskable')) && sizes.some(s => s.startsWith('192x192')) && sizes.some(s => s.startsWith('512x512 512x512 any')), sizes.join(' | '));
   const apple = await pp.evaluate(() => new Promise(res => { const im = new Image(); im.onload = () => res(im.naturalWidth + 'x' + im.naturalHeight); im.onerror = () => res('error'); im.src = './icons/apple-touch-icon.png'; }));
@@ -965,9 +965,25 @@ rec('layout', 'no script errors on phone page', merrs.length === 0, merrs.join('
   await pctx.close();
 }
 
+/* ---------------- Neon Grid look ---------------- */
+{
+  const look = await pg.evaluate(async () => {
+    await document.fonts.ready;
+    const cs = (sel) => getComputedStyle(document.querySelector(sel));
+    return {
+      orbitron: document.fonts.check('800 16px Orbitron'), rajdhani: document.fonts.check('600 16px Rajdhani'), mono: document.fonts.check('16px "Share Tech Mono"'),
+      body: cs('body').fontFamily, h1: cs('.lede h1').fontFamily, bg: cs('html').backgroundColor,
+      scheme: document.querySelector('meta[name="color-scheme"]')?.content,
+    };
+  });
+  rec('look', 'bundled fonts load: Orbitron, Rajdhani, Share Tech Mono', look.orbitron && look.rajdhani && look.mono, JSON.stringify(look));
+  rec('look', 'body text uses Rajdhani and the title uses Orbitron', /Rajdhani/.test(look.body) && /Orbitron/.test(look.h1), look.body + ' / ' + look.h1);
+  rec('look', 'dark neon background and dark colour scheme', look.bg === 'rgb(6, 3, 13)' && look.scheme === 'dark', look.bg + ' ' + look.scheme);
+}
+
 /* ---------------- Console / network ---------------- */
 const external = [...new Set(reqs.filter(u => !u.startsWith(ORIGIN) && !u.startsWith('blob:') && !u.startsWith('data:')).map(u => new URL(u).host))];
-rec('network', 'only Google Fonts hosts contacted', external.every(h => h === 'fonts.googleapis.com' || h === 'fonts.gstatic.com'), external.join(', '));
+rec('network', 'no other site contacted (fonts are bundled)', external.length === 0, external.join(', '));
 rec('console', 'no console errors or warnings', errs.length === 0, errs.slice(0, 8).join(' | '));
 
 await b.close();

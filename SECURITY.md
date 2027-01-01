@@ -33,7 +33,7 @@ service from very large inputs pasted by the user.
   the crypto and network unit tests (`tests/crypto-tools.mjs`,
   `tests/net.mjs`) and the browser checks (`tests/browser-test.mjs`).
 - The service worker that makes the app work offline caches only the page's
-  own files and its Google Fonts. It never stores what you type, your keys or
+  own files, fonts included, and the page contacts no other site. It never stores what you type, your keys or
   your files.
 - SHA-1 and MD5 are offered only to check old published checksums. They are
   broken for security use, and the page labels them as legacy.

@@ -36,7 +36,7 @@ await cp(path.join(here, "public"), outdir, { recursive: true });
 const indexPath = path.join(outdir, "index.html");
 const headTags = [
   '<link rel="manifest" href="./manifest.webmanifest">',
-  '<meta name="theme-color" content="#050914">',
+  '<meta name="theme-color" content="#06030d">',
   '<meta name="mobile-web-app-capable" content="yes">',
   '<meta name="apple-mobile-web-app-title" content="Hexanvil">',
   '<meta name="apple-mobile-web-app-status-bar-style" content="black">',

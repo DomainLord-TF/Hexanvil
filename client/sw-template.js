@@ -1,10 +1,10 @@
 // Hexanvil service worker. client/build.mjs fills in VERSION and PRECACHE.
 // Every file of the built page is cached on install, so the app opens and
-// works with no network. Google Fonts are cached the first time they load.
+// works with no network. The fonts are part of the stylesheet, so nothing
+// from another site is needed.
 const VERSION = "__VERSION__";
 const PRECACHE = __PRECACHE__;
 const CACHE = "hexanvil-" + VERSION;
-const FONT_CACHE = "hexanvil-fonts-v1";
 const scoped = (p) => new URL(p, self.registration.scope).href;
 
 self.addEventListener("install", (event) => {
@@ -14,7 +14,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("hexanvil-") && k !== CACHE && k !== FONT_CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("hexanvil-") && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -36,15 +36,5 @@ self.addEventListener("fetch", (event) => {
     }
     event.respondWith(caches.match(req, { cacheName: CACHE, ignoreSearch: true }).then((hit) => hit || fetch(req)));
     return;
-  }
-  if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") {
-    event.respondWith(caches.open(FONT_CACHE).then(async (c) => {
-      const hit = await c.match(req);
-      const net = fetch(req).then((res) => {
-        if (res.ok || res.type === "opaque") c.put(req, res.clone());
-        return res;
-      }).catch(() => hit || Response.error());
-      return hit || net;
-    }));
   }
 });
