@@ -24,6 +24,8 @@ const close = (a, b, tol = 1e-12) => Math.abs(a - b) <= tol * Math.max(1, Math.a
 
 const b = await pw.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH, args: ['--no-sandbox'] } : {}) });
 const ctx = await b.newContext({ acceptDownloads: true });
+// record any content security policy violation on any page of this context
+await ctx.addInitScript(() => { window.__cspViolations = []; document.addEventListener('securitypolicyviolation', (e) => window.__cspViolations.push(e.violatedDirective + ' ' + e.blockedURI)); });
 const pg = await ctx.newPage();
 const reqs = [], errs = [];
 pg.on('request', r => reqs.push(r.url()));
@@ -228,12 +230,30 @@ const waitVal = async (id, prev = '') => { for (let i = 0; i < 60; i++) { const 
 const errOf = id => pg.$eval('#' + id, e => e.hidden ? '' : e.textContent);
 const msg = 'Hello, OmniForge ✓ 🔐 — ünïcödé\nline 2';
 // AES
-await pg.fill('#aesText', msg); await pg.fill('#aesPass', 'correct horse battery');
+await pg.fill('#aesText', msg); await pg.fill('#aesPass', 'correct horse battery'); await pg.fill('#aesPass2', 'correct horse battery');
 await pg.click('#aesEncBtn');
 const aesBlob = await waitVal('aesOut');
 rec('aes', 'encrypt produces base64 blob', /^[A-Za-z0-9+/]+=*$/.test(aesBlob), aesBlob.slice(0, 40) + '…');
 await pg.fill('#aesText', aesBlob); await pg.$eval('#aesOut', e => { e.value = '' }); await pg.click('#aesDecBtn');
 rec('aes', 'decrypt round trip', (await waitVal('aesOut')) === msg);
+{
+  // the two password boxes must match before encrypting
+  await pg.fill('#aesText', 'confirm check'); await pg.fill('#aesPass', 'correct horse battery'); await pg.fill('#aesPass2', 'correct horse batery');
+  await pg.$eval('#aesOut', e => { e.value = '' }); await pg.click('#aesEncBtn'); await pg.waitForTimeout(150);
+  rec('aes', 'mismatched password boxes: refused, nothing encrypted', /do not match/.test(await errOf('aesErr')) && (await pg.inputValue('#aesOut')) === '', await errOf('aesErr'));
+  // a weak password needs a second press
+  await pg.fill('#aesPass', 'summer2026'); await pg.fill('#aesPass2', 'summer2026');
+  const hint = await pg.$eval('#aesPassHint', e => e.hidden ? '' : e.textContent);
+  rec('aes', 'weak password shows a strength hint with an estimate', /Weak password \(rough estimate: about \d+ bits\)/.test(hint), hint);
+  await pg.click('#aesEncBtn'); await pg.waitForTimeout(150);
+  rec('aes', 'weak password: first press explains and encrypts nothing', /weak .*Press Encrypt again/.test(await errOf('aesErr')) && (await pg.inputValue('#aesOut')) === '', await errOf('aesErr'));
+  await pg.click('#aesEncBtn');
+  const weakBlob = await (async () => { for (let i = 0; i < 80; i++) { const v = await pg.inputValue('#aesOut'); if (v) return v; await pg.waitForTimeout(100); } return ''; })();
+  rec('aes', 'weak password: second press goes ahead', /^SFgC/.test(weakBlob), weakBlob.slice(0, 12));
+  await pg.fill('#aesPass', 'a much longer passphrase here'); const hint2 = await pg.$eval('#aesPassHint', e => e.hidden ? '' : e.textContent);
+  rec('aes', 'strong passphrase clears the hint', hint2 === '', hint2);
+  await pg.fill('#aesPass', 'correct horse battery'); await pg.fill('#aesPass2', 'correct horse battery');
+}
 const waitErr = async (id, ms = 8000) => { for (let t = 0; t < ms; t += 100) { const e = await errOf(id); if (e) return e; await pg.waitForTimeout(100); } return ''; };
 const clearOut = id => pg.$eval('#' + id, e => { e.value = '' });
 async function pbkdfKey(pw, salt, iterations, usage = ['decrypt']) {
@@ -306,12 +326,15 @@ rec('mlkem', 'X-Wing open round trip', (await waitVal('pqOut')) === msg, await e
   const key = await hkdfAes(ss, 'hexanvil/v2 X-Wing HKDF-SHA256 AES-256-GCM');
   const pt = new TextDecoder().decode(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.subarray(1124, 1136), additionalData: raw.subarray(0, 1124) }, key, raw.subarray(1136)));
   rec('mlkem', 'X-Wing blob opens independently with reference @noble/post-quantum + HKDF', pt === msg);
-  // older ML-KEM-768 keys: v2 (type 10) seal and v1 (no header) blobs still work
+  // older ML-KEM-768 keys: new sealing is refused, but v2 (type 10) and v1 (no header) blobs still open
   const mk = ml_kem768.keygen();
   await pg.fill('#pqPub', Buffer.from(mk.publicKey).toString('base64')); await pg.fill('#pqPriv', Buffer.from(mk.secretKey).toString('base64'));
-  await pg.fill('#pqText', 'mlkem v2'); await clearOut('pqOut'); await pg.click('#pqEncBtn');
-  const b10 = await waitVal('pqOut');
-  rec('mlkem', 'sealing to an older ML-KEM-768 public key still works (v2 type 10)', Buffer.from(b10, 'base64').subarray(0, 4).toString('hex') === '48580210', Buffer.from(b10, 'base64').subarray(0, 4).toString('hex'));
+  await pg.fill('#pqText', 'mlkem v2'); await clearOut('pqOut'); await pg.click('#pqEncBtn'); await pg.waitForTimeout(150);
+  rec('mlkem', 'new messages are not sealed to an older ML-KEM-only key', /sealed only to X-Wing keys/.test(await errOf('pqErr')) && (await pg.inputValue('#pqOut')) === '', await errOf('pqErr'));
+  const e10 = ml_kem768.encapsulate(mk.publicKey), h10 = Buffer.from('48580210', 'hex'), iv10 = webcrypto.getRandomValues(new Uint8Array(12));
+  const k10 = await hkdfAes(e10.sharedSecret, 'hexanvil/v2 ML-KEM-768 HKDF-SHA256 AES-256-GCM', ['encrypt']);
+  const c10 = new Uint8Array(await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv: iv10, additionalData: Buffer.concat([h10, e10.cipherText]) }, k10, new TextEncoder().encode('mlkem v2')));
+  const b10 = Buffer.concat([h10, e10.cipherText, iv10, c10]).toString('base64');
   await pg.fill('#pqText', b10); await clearOut('pqOut'); await pg.click('#pqDecBtn');
   rec('mlkem', 'ML-KEM-768 v2 blob opens with the ML-KEM private key', (await waitVal('pqOut')) === 'mlkem v2', await errOf('pqErr'));
   const enc1 = ml_kem768.encapsulate(mk.publicKey);
@@ -351,12 +374,12 @@ rec('mlkem', 'X-Wing open round trip', (await waitVal('pqOut')) === msg, await e
   // weak-password hint
   await pg.fill('#pqKeyPass', 'short'); const hint = await pg.$eval('#pqKeyPassHint', e => e.hidden ? '' : e.textContent);
   await pg.fill('#pqKeyPass', 'a much longer passphrase'); const hint2 = await pg.$eval('#pqKeyPassHint', e => e.hidden ? '' : e.textContent);
-  rec('mlkem', 'short password shows a hint, long one clears it', /short/.test(hint) && hint2 === '', hint);
+  rec('mlkem', 'weak key password shows a hint, long one clears it', /Weak password/.test(hint) && hint2 === '', hint);
   await pg.fill('#pqKeyPass', '');
   const kp = ml_kem768.keygen();
   const enc = ml_kem768.encapsulate(kp.publicKey);
   const ss2 = await pg.evaluate(([c, s]) => Array.from(window.MLKEM768.decapsulate(new Uint8Array(c), new Uint8Array(s))), [Array.from(enc.cipherText), Array.from(kp.secretKey)]);
-  rec('mlkem', 'bundled ML-KEM lib decapsulates a reference-library ciphertext (interop)', Buffer.from(ss2).equals(Buffer.from(enc.sharedSecret)));
+  rec('mlkem', 'ML-KEM lib in the page decapsulates a reference-library ciphertext (interop)', Buffer.from(ss2).equals(Buffer.from(enc.sharedSecret)));
   const xk = xwing.keygen();
   const xe = xwing.encapsulate(xk.publicKey);
   const ss3 = await pg.evaluate(([c, s]) => Array.from(globalThis.HEXANVIL_LIBS.xwing.decapsulate(new Uint8Array(c), new Uint8Array(s))), [Array.from(xe.cipherText), Array.from(xk.secretKey)]);
@@ -402,7 +425,7 @@ async function setCover(buf, name, mime) {
   for (let i = 0; i < 50; i++) { const t = await pg.textContent('#stegCap'); if (/can hold/.test(t) || !(await pg.$eval('#stegErr', e => e.hidden))) break; await pg.waitForTimeout(100); }
 }
 async function hide(text, pass) {
-  await pg.fill('#stegMsg', text); await pg.fill('#stegPass', pass || '');
+  await pg.fill('#stegMsg', text); await pg.fill('#stegPass', pass || ''); await pg.fill('#stegPassConfirm', pass || '');
   await pg.click('#stegHideBtn');
   for (let i = 0; i < 80; i++) { if (await pg.$('#stegResult a') || !(await pg.$eval('#stegErr', e => e.hidden))) break; await pg.waitForTimeout(100); }
   const a = await pg.$('#stegResult a');
@@ -466,9 +489,15 @@ const capJ = await pg.textContent('#stegCap');
 png = await hide(msg);
 ex = png ? await extract(png) : { out: '', err: 'no output: ' + (await errOf('stegErr')) };
 rec('steg', 'JPG cover -> PNG output round trip (no password)', ex.out === msg, capJ + ' / ' + ex.err);
-png = await hide(msg, 'jp');
-ex = png ? await extract(png, 'jp') : { out: '', err: 'no output' };
+png = await hide(msg, 'jpeg cover passphrase 42');
+ex = png ? await extract(png, 'jpeg cover passphrase 42') : { out: '', err: 'no output' };
 rec('steg', 'JPG cover -> PNG output round trip (with password)', ex.out === msg, ex.err);
+{
+  await pg.fill('#stegMsg', msg); await pg.fill('#stegPass', 'jpeg cover passphrase 42'); await pg.fill('#stegPassConfirm', 'jpeg cover passphrase 24');
+  await pg.$eval('#stegResult', e => { e.innerHTML = ''; }); await pg.click('#stegHideBtn'); await pg.waitForTimeout(150);
+  rec('steg', 'mismatched password boxes: refused, no image made', /do not match/.test(await errOf('stegErr')) && !(await pg.$('#stegResult a')), await errOf('stegErr'));
+  await pg.fill('#stegPass', ''); await pg.fill('#stegPassConfirm', '');
+}
 // transparent PNG covers: browsers can't keep LSBs in non-opaque pixels, so the tool must refuse cleanly
 for (const [label, fn] of [['fully transparent', () => 0], ['partly translucent', i => (i % 7 === 0 ? 128 : 255)]]) {
   await setCover(makePng(80, 60, fn), label + '.png', 'image/png');
@@ -495,7 +524,7 @@ const fileBytes = (sel) => pg.evaluate(async (q) => { const a = document.querySe
 async function waitFor(sel, errSel) { for (let i = 0; i < 100; i++) { if (await pg.$(sel) || !(await pg.$eval(errSel, e => e.hidden))) break; await pg.waitForTimeout(100); } }
 const original = nodeCrypto.randomBytes(300000);
 await pg.setInputFiles('#fileEncIn', { name: 'Q4 plan.pdf', mimeType: 'application/pdf', buffer: original });
-await pg.fill('#fileEncPass', 'correct horse battery');
+await pg.fill('#fileEncPass', 'correct horse battery'); await pg.fill('#fileEncPass2', 'correct horse battery');
 await pg.click('#fileEncBtn'); await waitFor('#fileEncResult a', '#fileEncErr');
 const enc = await fileBytes('#fileEncResult a');
 const hxe = enc && Buffer.from(enc.bytes);
@@ -539,7 +568,20 @@ await pg.$eval('#fileEncIn', e => { e.value = ''; });
 await pg.click('#fileEncBtn');
 rec('file', 'no file chosen: asks for one', /Choose a file/.test(await errOf('fileEncErr')), await errOf('fileEncErr'));
 await pg.fill('#fileEncPass', 'short');
-rec('file', 'weak password hint', /short/.test(await pg.$eval('#fileEncPassHint', e => e.hidden ? '' : e.textContent)));
+rec('file', 'weak password hint', /Weak password/.test(await pg.$eval('#fileEncPassHint', e => e.hidden ? '' : e.textContent)));
+{
+  await pg.setInputFiles('#fileEncIn', { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('abc') });
+  await pg.$eval('#fileEncResult', e => { e.innerHTML = ''; });
+  await pg.fill('#fileEncPass', 'correct horse battery'); await pg.fill('#fileEncPass2', 'different');
+  await pg.click('#fileEncBtn'); await pg.waitForTimeout(150);
+  rec('file', 'mismatched password boxes: refused, no download', /do not match/.test(await errOf('fileEncErr')) && !(await pg.$('#fileEncResult a')), await errOf('fileEncErr'));
+  await pg.fill('#fileEncPass', 'password1'); await pg.fill('#fileEncPass2', 'password1');
+  await pg.click('#fileEncBtn'); await pg.waitForTimeout(150);
+  rec('file', 'weak password: first press explains, no download', /weak .*Press Encrypt file again/.test(await errOf('fileEncErr')) && !(await pg.$('#fileEncResult a')), await errOf('fileEncErr'));
+  await pg.click('#fileEncBtn'); await waitFor('#fileEncResult a', '#fileEncErr');
+  rec('file', 'weak password: second press goes ahead', !!(await pg.$('#fileEncResult a')), await errOf('fileEncErr'));
+  await pg.fill('#fileEncPass', ''); await pg.fill('#fileEncPass2', '');
+}
 
 /* ---------------- Signatures ---------------- */
 await tab('crypto', 'sign');
@@ -585,10 +627,12 @@ rec('sign', 'bad private key explained', /4,032 bytes.*32 bytes/.test(await errO
 // password-locked signing keys
 for (const alg of ['ML-DSA-65', 'Ed25519']) {
   await pg.selectOption('#sigAlg', alg); await pg.click('#sigGenBtn');
-  const raw = b64(await pg.inputValue('#sigPriv')), pk = b64(await pg.inputValue('#sigPub'));
+  const rawB64 = await pg.inputValue('#sigPriv');
+  const raw = b64(rawB64), pk = b64(await pg.inputValue('#sigPub'));
+  rec('sign', alg + ' new key: note says it is not locked yet and mentions the clipboard', /not locked yet.*clipboard/.test(await pg.$eval('#sigLockNote', e => e.hidden ? '' : e.textContent)));
   await pg.fill('#sigKeyPass', 'key passphrase 2026');
   await pg.click('#sigLockBtn');
-  for (let i = 0; i < 60; i++) { if (!(await pg.$eval('#sigLockNote', e => e.hidden)) || !(await pg.$eval('#sigErr', e => e.hidden))) break; await pg.waitForTimeout(100); }
+  for (let i = 0; i < 80; i++) { if ((await pg.inputValue('#sigPriv')) !== rawB64 || !(await pg.$eval('#sigErr', e => e.hidden))) break; await pg.waitForTimeout(100); }
   const locked = b64(await pg.inputValue('#sigPriv'));
   rec('sign', alg + ' locked key: v2 header, type 05, Argon2id, ' + (raw.length + 55) + ' bytes', locked.length === raw.length + 39 + 16 && locked.subarray(0, 11).toString('hex') === '4858020502' + '000100000301', locked.length + ' ' + locked.subarray(0, 11).toString('hex'));
   const lk = await argonKey('key passphrase 2026', locked.subarray(11, 27), 65536, 3, 1);
@@ -624,7 +668,7 @@ for (const alg of ['ML-DSA-65', 'Ed25519']) {
   await pg.click('#sigSignBtn'); await pg.waitForTimeout(150); await pg.click('#sigVerifyBtn');
   rec('sign', 'unlocked keys still sign and verify', /^Valid /.test(await sigOk()), await sigOk());
   await pg.fill('#sigKeyPass', 'short');
-  rec('sign', 'weak key password hint', /short/.test(await pg.$eval('#sigKeyPassHint', e => e.hidden ? '' : e.textContent)));
+  rec('sign', 'weak key password hint', /Weak password/.test(await pg.$eval('#sigKeyPassHint', e => e.hidden ? '' : e.textContent)));
   await pg.fill('#sigKeyPass', '');
 }
 // sign a file
@@ -950,7 +994,7 @@ rec('layout', 'no script errors on phone page', merrs.length === 0, merrs.join('
   await pp.click('#modeSubnet'); await tab('subnet', 'vlsm', pp); await pp.fill('#vlsmBase', '10.0.0.0/24'); await pp.fill('#vlsmNeeds', 'A 50');
   rec('pwa', 'offline: VLSM planner works', (await pp.$$eval('#vlsmBody tr', t => t.length)) === 1);
   await pp.click('#modeCrypto'); await tab('crypto', 'text', pp);
-  await pp.fill('#aesText', 'offline secret'); await pp.fill('#aesPass', 'correct horse battery'); await pp.click('#aesEncBtn');
+  await pp.fill('#aesText', 'offline secret'); await pp.fill('#aesPass', 'correct horse battery'); await pp.fill('#aesPass2', 'correct horse battery'); await pp.click('#aesEncBtn');
   for (let i = 0; i < 60; i++) { if (await pp.inputValue('#aesOut')) break; await pp.waitForTimeout(100); }
   const offBlob = await pp.inputValue('#aesOut');
   rec('pwa', 'offline: Argon2id encryption works', offBlob.startsWith('SFgC'), offBlob.slice(0, 12));
@@ -963,6 +1007,27 @@ rec('layout', 'no script errors on phone page', merrs.length === 0, merrs.join('
   const listed = JSON.parse(swText.match(/const PRECACHE = (\[.*\]);/)[1]);
   rec('pwa', 'service worker precache list matches the build', JSON.stringify(listed) === JSON.stringify(['./', ...built.map(f => './' + f)]) && /const VERSION = "[0-9a-f]{16}"/.test(swText));
   await pctx.close();
+}
+
+/* ---------------- Security hardening ---------------- */
+{
+  const csp = await pg.$eval('meta[http-equiv="Content-Security-Policy"]', e => e.content).catch(() => '');
+  rec('security', 'content security policy: scripts and connections only from this site, no plugins, no base or form targets',
+    /script-src 'self'(;|$)/.test(csp) && /connect-src 'self'/.test(csp) && /object-src 'none'/.test(csp) && /base-uri 'none'/.test(csp) && /form-action 'none'/.test(csp) && /default-src 'self'/.test(csp), csp);
+  const v = await pg.evaluate(() => window.__cspViolations || ['no recorder']);
+  rec('security', 'no content security policy violations after using every tool', v.length === 0, v.join(' | '));
+  const txt = await pg.evaluate(() => document.body.textContent);
+  rec('security', 'page no longer calls @noble/post-quantum "audited"', !/audited @noble/.test(txt));
+  rec('security', 'post-quantum panel says sealing does not prove who sent a message', /does not prove who sent it/.test(txt));
+  // a crafted blob that asks for more than the reading limit (256 MiB) is refused at once
+  const crafted = Buffer.alloc(39 + 32);
+  Buffer.from('4858020102', 'hex').copy(crafted, 0); crafted.writeUInt32BE(262144, 5); crafted[9] = 3; crafted[10] = 1;
+  const t0 = Date.now();
+  const res = await pg.evaluate(async (b) => { try { await globalThis.HEXANVIL_PW.open('pw', new Uint8Array(b), 1, false); return 'opened'; } catch (e) { return e.message; } }, Array.from(crafted));
+  rec('security', 'crafted blob asking for 256 MiB of Argon2id memory is refused without running it', res === 'bad argon2 settings' && Date.now() - t0 < 2000, res + ' ' + (Date.now() - t0) + ' ms');
+  crafted.writeUInt32BE(65536, 5); crafted[9] = 10;
+  const res2 = await pg.evaluate(async (b) => { try { await globalThis.HEXANVIL_PW.open('pw', new Uint8Array(b), 1, false); return 'opened'; } catch (e) { return e.message; } }, Array.from(crafted));
+  rec('security', 'crafted blob asking for 10 Argon2id passes is refused', res2 === 'bad argon2 settings', res2);
 }
 
 /* ---------------- Neon Grid look ---------------- */

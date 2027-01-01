@@ -71,6 +71,9 @@ function initFileCrypto() {
     if (!f) { show(encErr, "Choose a file to encrypt first."); return; }
     if (f.size > MAX_FILE_BYTES) { show(encErr, "That file is " + sizeLabel(f.size) + ". Files up to 200 MB can be encrypted here."); return; }
     if (!encPass.value) { show(encErr, "Enter a password. You will need the same password to decrypt the file."); return; }
+    if ($("fileEncPass2").value !== encPass.value) { show(encErr, "The two passwords do not match. Type the same password in both boxes, because a typo would make the file impossible to decrypt."); return; }
+    const gate = PW.weakGate(encBtn, encPass.value, "Encrypt file");
+    if (gate) { show(encErr, gate); return; }
     encBtn.disabled = true; show(encOk, "Encrypting…");
     readFile(f)
       .then((bytes) => PW.seal(encPass.value, packFile(f.name, bytes), TYPE_FILE))
@@ -138,6 +141,8 @@ function initSignatures() {
     const a = raw && sigAlgFor("sk", raw.length);
     if (!a) { show(err, "Generate or paste an ML-DSA-65 or Ed25519 private key first."); return; }
     if (!keyPass.value) { show(err, "Enter a key password to lock the private key with."); return; }
+    const gate = PW.weakGate($("sigLockBtn"), keyPass.value, "Protect private key");
+    if (gate) { show(err, gate); return; }
     const btn = $("sigLockBtn"); btn.disabled = true;
     PW.seal(keyPass.value, raw, TYPE_SIGN_KEY).then((blob) => {
       priv.value = toB64(blob);
@@ -149,6 +154,7 @@ function initSignatures() {
     const k = sigKeygen(alg.value);
     pub.value = toB64(k.publicKey); priv.value = toB64(k.secretKey); out.value = "";
     show(ok, "New " + alg.value + " keypair: a " + num(k.publicKey.length) + "-byte public key and a " + num(k.secretKey.length) + "-byte private key.");
+    show(lockNote, "This private key is not locked yet. Enter a key password and press Protect private key with password to lock it before you copy or store it. Anything you copy stays in the clipboard until you copy something else.");
   });
   $("sigSignBtn").addEventListener("click", () => {
     clear();

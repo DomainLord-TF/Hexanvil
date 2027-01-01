@@ -1,6 +1,8 @@
 // Original Hexanvil page script, extracted verbatim from the static page
 // (slug conversion-space) and wrapped so React can run it once after mount.
 // It wires every control by id against the markup in pageHtml.ts.
+import { passwordStrength } from "./cryptoTools.js";
+
 export function initHexanvil() {
   if (window.__hexanvilInit) return;
   window.__hexanvilInit = true;
@@ -983,11 +985,11 @@ export function initHexanvil() {
 
       /* ================= Crypto & steganography ================= */
       var xEls = {};
-      ["aesText","aesPass","aesOut","aesErr","aesEncBtn","aesDecBtn","aesCopyBtn",
+      ["aesText","aesPass","aesPass2","aesOut","aesErr","aesEncBtn","aesDecBtn","aesCopyBtn",
        "pqPub","pqPriv","pqText","pqOut","pqErr","pqGenBtn","pqEncBtn","pqDecBtn","pqCopyBtn","pqPubCopy","pqPrivCopy",
        "pqKeyPass","pqLockBtn","pqLockNote","aesPassHint","pqKeyPassHint","stegPassHint",
        "toyText","toyPass","toyOut","toyErr","toyEncBtn","toyDecBtn","toyCopyBtn",
-       "stegFile","stegMsg","stegPass","stegCap","stegHideBtn","stegErr","stegOk","stegResult",
+       "stegFile","stegMsg","stegPass","stegPassConfirm","stegCap","stegHideBtn","stegErr","stegOk","stegResult",
        "stegFile2","stegPass2","stegReadBtn","stegReadErr","stegOut","stegCopyBtn"
       ].forEach(function (id) { xEls[id] = document.getElementById(id); });
 
@@ -1047,7 +1049,7 @@ export function initHexanvil() {
       /* Argon2id settings for new blobs: 64 MiB, 3 passes, 1 lane (RFC 9106 section 4 / OWASP) */
       var ARGON_M = 65536, ARGON_T = 3, ARGON_P = 1;
       /* sanity bounds when reading a header, so a crafted blob cannot ask for gigabytes */
-      var ARGON_M_MIN = 8192, ARGON_M_MAX = 262144, ARGON_T_MAX = 10, ARGON_P_MAX = 8;
+      var ARGON_M_MIN = 8192, ARGON_M_MAX = 131072, ARGON_T_MAX = 4, ARGON_P_MAX = 4; /* up to 128 MiB, 4 passes: twice what this page writes */
       var TYPE_XWING = 0x11;
       function libs() { return (typeof globalThis !== "undefined" && globalThis.HEXANVIL_LIBS) || null; }
       function deriveKeyArgon2id(password, salt, m, t, p) {
@@ -1138,10 +1140,20 @@ export function initHexanvil() {
             base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
         });
       }
+      /* Rough strength estimate from cryptoTools.js (passwordStrength). Weak is under 40 bits, fair under 60. */
       function weakPasswordNote(pw) {
         if (!pw) return "";
-        if (pw.length < 12) return "This password is short. A passphrase of 12 or more characters, or four random words, is much harder to guess.";
+        var st = passwordStrength(pw);
+        if (st.level === "weak") return "Weak password (rough estimate: about " + st.bits + " bits). Anyone who gets the encrypted result can keep guessing offline, so use a passphrase of four or more random words, or the password generator on the Passwords tab.";
+        if (st.level === "fair") return "Fair password (rough estimate: about " + st.bits + " bits). A longer passphrase would be much harder to guess.";
         return "";
+      }
+      /* Before encrypting with a weak password, ask once: the first press explains, a second press with the same password goes ahead. */
+      function weakPasswordGate(btn, pw, label) {
+        var st = passwordStrength(pw);
+        if (st.level !== "weak" || btn.dataset.weakOk === pw) return "";
+        btn.dataset.weakOk = pw;
+        return "This password is weak (rough estimate: about " + st.bits + " bits) and could be guessed. Press " + label + " again to use it anyway, or pick a stronger one.";
       }
 
       /* ---- 1) Password encryption panel ---- */
@@ -1150,6 +1162,9 @@ export function initHexanvil() {
         var text = xEls.aesText.value, pw = xEls.aesPass.value;
         if (text === "") { showErr(xEls.aesErr, "Type the text to encrypt first."); return; }
         if (pw === "") { showErr(xEls.aesErr, "Enter a password — the encryption key is derived from it."); return; }
+        if (xEls.aesPass2 && xEls.aesPass2.value !== pw) { showErr(xEls.aesErr, "The two passwords do not match. Type the same password in both boxes, because a typo would make the text impossible to decrypt."); return; }
+        var gate = weakPasswordGate(xEls.aesEncBtn, pw, "Encrypt");
+        if (gate) { showErr(xEls.aesErr, gate); return; }
         sealWithPassword(pw, TE.encode(text), TYPE_TEXT).then(function (blob) {
           xEls.aesOut.value = b64encode(blob);
         }).catch(function () {
@@ -1184,7 +1199,7 @@ export function initHexanvil() {
           var kp = libs().xwing.keygen();
           xEls.pqPub.value = b64encode(kp.publicKey);
           xEls.pqPriv.value = b64encode(kp.secretKey);
-          if (xEls.pqLockNote) xEls.pqLockNote.hidden = true;
+          if (xEls.pqLockNote) { xEls.pqLockNote.textContent = "This private key is not locked yet. Enter a key password above and press Protect private key with password to lock it before you copy or store it. Anything you copy stays in the clipboard until you copy something else."; xEls.pqLockNote.hidden = false; }
         } catch (e) {
           showErr(xEls.pqErr, "Key generation failed in this browser.");
         }
@@ -1195,9 +1210,10 @@ export function initHexanvil() {
         var pub = b64decode(xEls.pqPub.value);
         var isXw = !!pub && pub.length === XWING_PK_LEN;
         if (!pub || (!isXw && pub.length !== 1184)) { showErr(xEls.pqErr, "The public key box does not hold a valid public key (base64: an X-Wing key of 1,216 bytes, or an older ML-KEM-768 key of 1,184 bytes) — generate a keypair or paste a complete key."); return; }
+        if (!isXw) { showErr(xEls.pqErr, "That is an older ML-KEM-768 public key without the X25519 backup. Messages sealed to it earlier still open, but new messages are sealed only to X-Wing keys. Ask the recipient to generate a new X-Wing keypair and share its public key."); return; }
         if (xEls.pqText.value === "") { showErr(xEls.pqErr, "Type the message to seal first."); return; }
         var enc;
-        try { enc = isXw ? libs().xwing.encapsulate(pub) : window.MLKEM768.encapsulate(pub); }
+        try { enc = libs().xwing.encapsulate(pub); }
         catch (e) { showErr(xEls.pqErr, "Encapsulation failed — that public key is not usable."); return; }
         var kemHeader = new Uint8Array([FMT_MAGIC0, FMT_MAGIC1, FMT_V2, isXw ? TYPE_XWING : TYPE_KEM]);
         kemAesKey(enc.sharedSecret, isXw ? XWING_INFO : KEM_INFO).then(function (key) {
@@ -1268,6 +1284,8 @@ export function initHexanvil() {
         if (raw && isV2(raw, TYPE_KEY)) { showErr(xEls.pqErr, "This private key is already password-protected."); return; }
         if (!raw || (raw.length !== 2400 && raw.length !== XWING_SK_LEN)) { showErr(xEls.pqErr, "Generate a keypair or paste a raw private key (X-Wing 32 bytes, or ML-KEM-768 2,400 bytes) first."); return; }
         if (!kp) { showErr(xEls.pqErr, "Enter a key password first — you will need it to open messages with this key."); return; }
+        var kgate = weakPasswordGate(xEls.pqLockBtn, kp, "Protect private key");
+        if (kgate) { showErr(xEls.pqErr, kgate); return; }
         sealWithPassword(kp, raw, TYPE_KEY).then(function (blob) {
           xEls.pqPriv.value = b64encode(blob);
           showErr(xEls.pqErr, "");
@@ -1480,6 +1498,8 @@ export function initHexanvil() {
         if (xEls.stegMsg.value === "") { showErr(xEls.stegErr, "Type the message to hide first."); return; }
         var msgBytes = TE.encode(xEls.stegMsg.value);
         var pw = xEls.stegPass.value;
+        if (pw && xEls.stegPassConfirm && xEls.stegPassConfirm.value !== pw) { showErr(xEls.stegErr, "The two passwords do not match. Type the same password in both boxes, because a typo would make the message impossible to read back."); return; }
+        if (pw) { var sgate = weakPasswordGate(xEls.stegHideBtn, pw, "Hide message"); if (sgate) { showErr(xEls.stegErr, sgate); return; } }
         var usable = stegCapacityBytes(stegImg) - 4;
         function finish(payload) {
           if (payload.length > usable) {
@@ -1552,7 +1572,7 @@ export function initHexanvil() {
       xEls.stegCopyBtn.addEventListener("click", function () { copyText(xEls.stegOut.value, xEls.stegCopyBtn, "Copy message"); });
 
       /* Shared with the file encryption panel (cryptoToolsUI.js), which uses the same password blob format, type 0x04. */
-      globalThis.HEXANVIL_PW = { seal: sealWithPassword, open: openWithPassword, isV2: isV2, weakNote: weakPasswordNote, TYPE_FILE: 0x04 };
+      globalThis.HEXANVIL_PW = { seal: sealWithPassword, open: openWithPassword, isV2: isV2, weakNote: weakPasswordNote, weakGate: weakPasswordGate, TYPE_FILE: 0x04 };
 
       render4("init");
       render6();

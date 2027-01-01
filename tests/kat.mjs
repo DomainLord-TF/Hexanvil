@@ -5,9 +5,8 @@
 //   of Operation (GCM)", the vectors NIST SP 800-38D was validated against.
 // - PBKDF2-HMAC-SHA256: the vectors in RFC 7914, section 11.
 // - HKDF-SHA256: RFC 5869, appendix A.1.
-// - ML-KEM-768: the bundled client/src/assets/mlkem.js must agree byte for byte
-//   with the reference @noble/post-quantum build for fixed seeds (keygen and
-//   encapsulation are deterministic given the seed and message).
+// - ML-KEM-768: NIST ACVP keyGen, encapsulation and decapsulation vectors
+//   (tests/vectors/ml-kem-768-acvp.json), run on the same npm package the page bundles.
 // - Argon2id: RFC 9106, section 5.3 (the @noble/hashes build the page bundles).
 // - X-Wing (ML-KEM-768 + X25519): the first test vector of
 //   draft-connolly-cfrg-xwing-kem-11, appendix C (the @noble/post-quantum build
@@ -25,9 +24,6 @@ import { argon2id } from '@noble/hashes/argon2.js';
 import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js';
 import { webcrypto as wc } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-import vm from 'node:vm';
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
 
 const hex = h => Uint8Array.from(Buffer.from(h.replace(/\s+/g, ''), 'hex'));
@@ -72,25 +68,19 @@ check('PBKDF2-HMAC-SHA256 RFC 7914 (Password/NaCl, c=80000)', toHex(await pbkdf2
   check('HKDF-SHA256 RFC 5869 A.1', toHex(okm) === '3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865');
 }
 
-/* ML-KEM-768: bundled build vs reference build, fixed seeds */
+/* ML-KEM-768 (FIPS 203): NIST ACVP keyGen, encapsulation and decapsulation vectors, kept in tests/vectors/ml-kem-768-acvp.json */
 {
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const src = readFileSync(path.join(here, '..', 'client', 'src', 'assets', 'mlkem.js'), 'utf8');
-  const sandbox = { Uint8Array, Uint32Array, Uint16Array, Int32Array, Int16Array, DataView, ArrayBuffer, Error, TypeError, RangeError, Math, Number, Object, Array, Symbol, BigInt, crypto: wc, TextEncoder };
-  sandbox.globalThis = sandbox;
-  vm.runInNewContext(src, sandbox);
-  const B = sandbox.MLKEM768;
-  check('bundled ML-KEM-768 loads', !!B && typeof B.keygen === 'function');
-  for (let i = 0; i < 3; i++) {
-    const seed = new Uint8Array(64).map((_, j) => (j * 7 + i * 31) & 255);
-    const msg = new Uint8Array(32).map((_, j) => (j * 13 + i * 5 + 1) & 255);
-    const ref = ml_kem768.keygen(seed), bun = B.keygen(seed);
-    check(`ML-KEM-768 keygen seed #${i + 1}: bundled = reference`, toHex(ref.publicKey) === toHex(bun.publicKey) && toHex(ref.secretKey) === toHex(bun.secretKey));
-    const er = ml_kem768.encapsulate(ref.publicKey, msg), eb = B.encapsulate(bun.publicKey, msg);
-    check(`ML-KEM-768 encapsulate #${i + 1}: bundled = reference`, toHex(er.cipherText) === toHex(eb.cipherText) && toHex(er.sharedSecret) === toHex(eb.sharedSecret));
-    check(`ML-KEM-768 decapsulate #${i + 1}`, toHex(B.decapsulate(er.cipherText, bun.secretKey)) === toHex(er.sharedSecret));
-    const bad = Uint8Array.from(er.cipherText); bad[0] ^= 1;
-    check(`ML-KEM-768 implicit rejection #${i + 1} (tampered ciphertext gives a different secret)`, toHex(B.decapsulate(bad, bun.secretKey)) !== toHex(er.sharedSecret));
+  const V = JSON.parse(readFileSync(new URL('./vectors/ml-kem-768-acvp.json', import.meta.url)));
+  for (const t of V.keyGen) {
+    const k = ml_kem768.keygen(hex(t.d + t.z));
+    check(`ML-KEM-768 ACVP keyGen tcId ${t.tcId}`, toHex(k.publicKey) === t.ek.toLowerCase() && toHex(k.secretKey) === t.dk.toLowerCase());
+  }
+  for (const t of V.encapsulation) {
+    const e = ml_kem768.encapsulate(hex(t.ek), hex(t.m));
+    check(`ML-KEM-768 ACVP encapsulation tcId ${t.tcId}`, toHex(e.cipherText) === t.c.toLowerCase() && toHex(e.sharedSecret) === t.k.toLowerCase());
+  }
+  for (const t of V.decapsulation) {
+    check(`ML-KEM-768 ACVP decapsulation tcId ${t.tcId} (${t.reason})`, toHex(ml_kem768.decapsulate(hex(t.c), hex(t.dk))) === t.k.toLowerCase());
   }
 }
 

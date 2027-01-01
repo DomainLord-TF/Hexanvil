@@ -4,11 +4,11 @@
 
 ### @noble/post-quantum (noble-post-quantum)
 
-Bundled at `client/src/assets/mlkem.js` — the ML-KEM-768 (FIPS 203)
-implementation the crypto demos use. It is bundled locally so the page makes
-no network calls for crypto.
+Bundled into the page build from the pinned npm package (see `bun.lock`):
+X-Wing, ML-KEM-768 (FIPS 203) and ML-DSA-65 (FIPS 204). It is bundled locally
+so the page makes no network calls for crypto.
 
-Attribution as embedded in the bundle:
+Attribution:
 
     noble-post-quantum - MIT License (c) 2024 Paul Miller (paulmillr.com)
 

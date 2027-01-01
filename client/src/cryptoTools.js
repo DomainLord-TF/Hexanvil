@@ -1,6 +1,6 @@
 // Hexanvil crypto tools: hashing and HMAC, a password generator, Ed25519 and
 // ML-DSA-65 signatures, and the payload packing used by file encryption.
-// Pure functions over the audited @noble libraries, so the page and the Node
+// Pure functions over the open-source @noble libraries, so the page and the Node
 // tests (tests/kat.mjs, tests/crypto-tools.mjs) run the same code.
 import { sha256, sha384, sha512 } from "@noble/hashes/sha2.js";
 import { sha3_256, sha3_512 } from "@noble/hashes/sha3.js";
@@ -178,4 +178,67 @@ export function unpackFile(pt) {
   const nl = (pt[0] << 8) | pt[1];
   if (nl > 255 || 2 + nl > pt.length) throw new Error("bad name length");
   return { name: cleanFileName(TD.decode(pt.subarray(2, 2 + nl))), bytes: pt.subarray(2 + nl) };
+}
+
+/* ---------- password strength (rough estimate) ---------- */
+// A small, local estimate in the spirit of zxcvbn, so nothing is sent anywhere.
+// It counts the characters an attacker could not easily predict (repeats,
+// runs like "abcd" or "4321" and keyboard rows like "qwerty" count for less),
+// multiplies by the size of the character set used, and treats a very common
+// password or word at the start as nearly free to guess. It errs towards
+// calling a password weaker, never stronger, than it looks.
+
+const COMMON = new Set((
+  "password passwd passw0rd p@ssw0rd pass letmein welcome admin administrator root login qwerty qwertyuiop asdf asdfgh asdfghjkl zxcvbn " +
+  "iloveyou love lovely monkey dragon football baseball basketball soccer hockey sunshine princess master shadow superman batman " +
+  "trustno1 hello hello123 freedom whatever michael jordan jennifer charlie thomas jessica ashley daniel matthew andrew joshua " +
+  "summer winter spring autumn fall secret secure security changeme default guest test testing user abc abcd abc123 " +
+  "starwars pokemon minecraft fortnite google facebook apple samsung microsoft computer internet hunter ranger killer " +
+  "cookie cheese chocolate banana orange purple yellow silver golden diamond flower angel blessed jesus god heaven " +
+  "hexanvil omniforge marine marines usmc army navy america freedom1 liberty eagle eagles tiger tigers bears lakers cowboys"
+).split(" "));
+const KEY_ROWS = ["`1234567890-=", "qwertyuiop[]\\", "asdfghjkl;'", "zxcvbnm,./", "1234567890", "abcdefghijklmnopqrstuvwxyz"];
+
+function predictable(prev, cur) {
+  if (prev === undefined) return false;
+  if (prev === cur) return true;
+  const a = prev.toLowerCase(), b = cur.toLowerCase();
+  const d = b.charCodeAt(0) - a.charCodeAt(0);
+  if ((d === 1 || d === -1) && /[a-z0-9]/.test(a) && /[a-z0-9]/.test(b)) return true;
+  for (const row of KEY_ROWS) {
+    const i = row.indexOf(a), j = row.indexOf(b);
+    if (i >= 0 && j >= 0 && Math.abs(i - j) === 1) return true;
+  }
+  return false;
+}
+
+/** Returns { bits, level: "empty" | "weak" | "fair" | "strong" }. Weak is under 40 bits, fair under 60. */
+export function passwordStrength(pw) {
+  const s = String(pw || "");
+  const chars = [...s];
+  if (!chars.length) return { bits: 0, level: "empty" };
+  let set = 0;
+  if (/[a-z]/.test(s)) set += 26;
+  if (/[A-Z]/.test(s)) set += 26;
+  if (/[0-9]/.test(s)) set += 10;
+  if (/[^A-Za-z0-9\s]/.test(s) && /[\x21-\x7e]/.test(s.replace(/[A-Za-z0-9]/g, ""))) set += 33;
+  if (/\s/.test(s)) set += 1;
+  if (/[^\x00-\x7f]/.test(s)) set += 100;
+  const perChar = Math.log2(Math.max(set, 2));
+  // A common password or word at the start, with only digits or symbols after it, counts as about 10 bits.
+  const m = s.toLowerCase().match(/^([a-z@0]+?)([^a-z]*)$/);
+  let bits;
+  if (m && COMMON.has(m[1].replace(/@/g, "a").replace(/0/g, "o")) || m && COMMON.has(m[1])) {
+    const tail = [...m[2]];
+    let tailBits = 0;
+    for (let i = 0; i < tail.length; i++) tailBits += predictable(tail[i - 1], tail[i]) ? 1 : (/[0-9]/.test(tail[i]) ? 3.3 : 5);
+    bits = 10 + tailBits;
+  } else {
+    let eff = 0;
+    for (let i = 0; i < chars.length; i++) eff += predictable(chars[i - 1], chars[i]) ? 0.25 : 1;
+    bits = eff * perChar;
+    if (/^(19|20)\d\d$/.test(s)) bits = Math.min(bits, 7);
+  }
+  bits = Math.max(0, Math.round(bits));
+  return { bits, level: bits < 40 ? "weak" : bits < 60 ? "fair" : "strong" };
 }

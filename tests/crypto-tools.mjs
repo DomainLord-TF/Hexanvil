@@ -107,5 +107,19 @@ let refused = 0;
 for (const pt of [new Uint8Array([0]), new Uint8Array([1, 0]), new Uint8Array([0, 5, 65])]) { try { C.unpackFile(pt); } catch { refused++; } }
 rec("malformed payloads refused", refused === 3, refused + " of 3");
 
+
+/* ---------- password strength estimate ---------- */
+{
+  const lv = (p) => C.passwordStrength(p).level;
+  rec("strength: empty is empty", lv("") === "empty");
+  rec("strength: common passwords and words with digits are weak", ["password", "Password1!", "summer2026", "qwertyuiop", "letmein123", "iloveyou"].every((p) => lv(p) === "weak"));
+  rec("strength: repeats, runs and keyboard rows are weak", ["aaaaaaaaaaaaaaaa", "abcdefghijklmnop", "12345678901234567890", "asdfghjkl"].every((p) => lv(p) === "weak"));
+  rec("strength: short passwords are weak", ["short", "x7#K", "2026"].every((p) => lv(p) === "weak"));
+  rec("strength: long passphrases and random 16-character passwords are strong", ["correct horse battery", "a much longer passphrase here", "hJ8$kLmQ2wZx9rTb"].every((p) => lv(p) === "strong"));
+  let gen = true;
+  for (let i = 0; i < 50; i++) { const p = C.generatePassword({ length: 20, lower: true, upper: true, digits: true, symbols: true }, (n) => nc.randomBytes(n)); if (lv(p) !== "strong") { gen = false; break; } }
+  rec("strength: 20-character generated passwords always rate strong", gen);
+}
+
 console.log("\nCRYPTO-TOOLS TOTAL " + (pass + fail) + "  PASS " + pass + "  FAIL " + fail);
 process.exit(fail ? 1 : 0);

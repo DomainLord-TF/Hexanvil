@@ -58,7 +58,8 @@ already used by many unrelated projects. There is no server component.
     the integrity check.
   - X-Wing post-quantum sealing (ML-KEM-768 from FIPS 203 plus X25519), with an
     HKDF-derived AES-256-GCM key and optional password protection for the
-    private key. Older ML-KEM-768 keys still work.
+    private key. Messages sealed to older ML-KEM-768 keys still open; new ones
+    are sealed only to X-Wing keys.
   - File encryption with the same Argon2id + AES-256-GCM format, as a `.hxe`
     file with the original name sealed inside (files up to 200 MB).
   - Signing and verifying text or files with ML-DSA-65 (FIPS 204,
@@ -134,11 +135,12 @@ bunx serve client/dist
 
 ### Run the checks
 
-The same checks that run on every push can be run locally: 70 known-answer
-tests for the crypto, 24 crypto tool tests cross-checked against OpenSSL, 52
+The same checks that run on every push can be run locally: 69 known-answer
+tests for the crypto, 30 crypto tool tests (hashes cross-checked against OpenSSL, the password
+generator and strength estimate, signatures and file payloads), 52
 unit and property tests for the network planning tools, 49 calculator tests
-(including all 2,592 CVSS base vectors), and 365 browser checks covering every
-tab, phone layout, the look and its bundled fonts, the installable app and
+(including all 2,592 CVSS base vectors), and 382 browser checks covering every
+tab, phone layout, the page security policy, the look and its bundled fonts, the installable app and
 offline use, and network use:
 
 ```sh
