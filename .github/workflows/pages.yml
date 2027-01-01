@@ -42,6 +42,9 @@ jobs:
       - name: Crypto tool tests (hashes and HMAC against OpenSSL, passwords, signatures, file payload)
         run: node tests/crypto-tools.mjs
 
+      - name: Pro calculator tests (CVSS, transfer, TCP, optical, uptime, aviation, Unix time)
+        run: node tests/pro-calc.mjs
+
       - name: Install Chromium for the browser checks
         run: bunx playwright-core install --with-deps chromium
 

@@ -14,6 +14,8 @@ import { initHexanvil } from "./legacy.js";
 import { initNetTools } from "./netToolsUI.js";
 import { initCryptoTools } from "./cryptoToolsUI.js";
 import { initPwa } from "./pwa";
+import { initTabs } from "./tabsUI.js";
+import { initProCalc } from "./proCalcUI.js";
 import { PAGE_HTML } from "./pageHtml";
 
 export function App() {
@@ -21,6 +23,8 @@ export function App() {
     initHexanvil();
     initNetTools();
     initCryptoTools();
+    initProCalc();
+    initTabs();
     initPwa();
   }, []);
 

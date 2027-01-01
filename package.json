@@ -21,7 +21,7 @@
     "build": "bun ./client/build.mjs",
     "typecheck": "bun x tsc --noEmit -p client/tsconfig.json",
     "serve": "bun tests/serve.mjs",
-    "test": "node tests/kat.mjs && node tests/net.mjs && node tests/crypto-tools.mjs && node tests/browser-test.mjs",
+    "test": "node tests/kat.mjs && node tests/net.mjs && node tests/crypto-tools.mjs && node tests/pro-calc.mjs && node tests/browser-test.mjs",
     "kat": "node tests/kat.mjs"
   },
   "type": "module",

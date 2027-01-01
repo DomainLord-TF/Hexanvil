@@ -31,6 +31,7 @@ pg.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errs
 pg.on('pageerror', e => errs.push('pageerror: ' + e.message));
 await pg.goto(URL0, { waitUntil: 'load' });
 await pg.waitForTimeout(800);
+const tab = async (view, key, page = pg) => { await page.click('#tab-' + view + '-' + key); await page.waitForTimeout(60); };
 
 /* ---------------- Unit converter ---------------- */
 const catIdx = { length: 0, mass: 1, volume: 2, temperature: 3, area: 4, speed: 5, time: 6, pressure: 7, energy: 8, power: 9, data: 10, fuel: 11, angle: 12, force: 13, torque: 14, frequency: 15, density: 16 };
@@ -120,6 +121,7 @@ rec('converter', 'clicking an "every unit" row sets To unit', (await pg.inputVal
 
 /* ---------------- IPv4 ---------------- */
 await pg.click('#modeSubnet');
+await tab('subnet', 'ipv4');
 const T = async id => (await pg.textContent('#' + id)).trim();
 async function v4(ip) { await pg.fill('#ipInput', ip); }
 await v4('192.168.1.10/24');
@@ -181,6 +183,7 @@ const bin = await pg.$$eval('#v4Binary .bin-bits', e => e.map(x => x.textContent
 rec('ipv4', 'binary view', bin[1] === '11111111.00000000.00000000.00000000', bin.join(' '));
 
 /* ---------------- IPv6 ---------------- */
+await tab('subnet', 'ipv6');
 async function v6(a) { await pg.fill('#v6Input', a); }
 await v6('2001:db8::1/64');
 got = { c: await T('r6AddrComp'), e: await T('r6AddrExp'), n: await T('r6Network'), l: await T('r6Last'), t: await T('r6Total'), ty: await T('r6Type'), rv: await T('r6Rev'), s64: await T('r6Sub64') };
@@ -220,6 +223,7 @@ rec('ipv6', 'per-block view', blocks.length === 8 && blocks[1] === '0db8', block
 
 /* ---------------- Crypto ---------------- */
 await pg.click('#modeCrypto');
+await tab('crypto', 'text');
 const waitVal = async (id, prev = '') => { for (let i = 0; i < 60; i++) { const v = await pg.inputValue('#' + id); if (v && v !== prev) return v; await pg.waitForTimeout(100); } return ''; };
 const errOf = id => pg.$eval('#' + id, e => e.hidden ? '' : e.textContent);
 const msg = 'Hello, OmniForge ✓ 🔐 — ünïcödé\nline 2';
@@ -284,6 +288,7 @@ rec('aes', 'tampered blob rejected', /Could not decrypt/.test(we), we);
 await pg.fill('#aesText', ''); await pg.click('#aesEncBtn');
 rec('aes', 'empty text error', /Type the text/.test(await errOf('aesErr')));
 // X-Wing (ML-KEM-768 + X25519)
+await tab('crypto', 'pq');
 await pg.click('#pqGenBtn');
 const pub = await pg.inputValue('#pqPub'), priv = await pg.inputValue('#pqPriv');
 rec('mlkem', 'X-Wing keygen sizes (public 1,216 / private 32 bytes)', Buffer.from(pub, 'base64').length === 1216 && Buffer.from(priv, 'base64').length === 32);
@@ -364,6 +369,7 @@ rec('mlkem', 'wrong private key rejected', /Could not open/.test(we), we);
 await pg.fill('#pqPub', 'AAAA'); await pg.fill('#pqText', 'x'); await pg.click('#pqEncBtn');
 rec('mlkem', 'bad public key rejected', /1,216 bytes/.test(await errOf('pqErr')) && /1,184 bytes/.test(await errOf('pqErr')));
 // TC-9
+await tab('crypto', 'toy');
 const long = 'The quick brown fox jumps over the lazy dog. '.repeat(9) + '✓🔐';
 for (const [label, text] of [['short', msg], ['multi-block 400+ bytes', long], ['1 char', 'x']]) {
   await pg.fill('#toyText', text); await pg.fill('#toyPass', 'tc9-pass'); await pg.$eval('#toyOut', e => { e.value = '' }); await pg.click('#toyEncBtn');
@@ -380,6 +386,7 @@ for (const [label, text] of [['short', msg], ['multi-block 400+ bytes', long], [
 }
 
 /* ---------------- Steganography ---------------- */
+await tab('crypto', 'steg');
 function makePng(w, h, alphaFn = () => 255) {
   const p = new PNG({ width: w, height: h });
   for (let i = 0; i < w * h; i++) { p.data[i * 4] = (i * 37) & 255; p.data[i * 4 + 1] = (i * 91) & 255; p.data[i * 4 + 2] = (i * 13 + 7) & 255; p.data[i * 4 + 3] = alphaFn(i); }
@@ -483,6 +490,7 @@ rec('steg', 'non-image file refused', /could not be read as an image/.test(await
 
 {
 /* ---------------- File encryption ---------------- */
+await tab('crypto', 'files');
 const fileBytes = (sel) => pg.evaluate(async (q) => { const a = document.querySelector(q); if (!a) return null; const r = await fetch(a.href); return { name: a.download, bytes: Array.from(new Uint8Array(await r.arrayBuffer())) }; }, sel);
 async function waitFor(sel, errSel) { for (let i = 0; i < 100; i++) { if (await pg.$(sel) || !(await pg.$eval(errSel, e => e.hidden))) break; await pg.waitForTimeout(100); } }
 const original = nodeCrypto.randomBytes(300000);
@@ -534,6 +542,7 @@ await pg.fill('#fileEncPass', 'short');
 rec('file', 'weak password hint', /short/.test(await pg.$eval('#fileEncPassHint', e => e.hidden ? '' : e.textContent)));
 
 /* ---------------- Signatures ---------------- */
+await tab('crypto', 'sign');
 const sigOk = () => pg.$eval('#sigOk', e => e.hidden ? '' : e.textContent);
 const sigBad = () => pg.$eval('#sigOk', e => e.classList.contains('sig-bad'));
 const b64 = (s) => Buffer.from(s.replace(/\s+/g, ''), 'base64');
@@ -630,6 +639,7 @@ await pg.click('#sigVerifyBtn');
 rec('sign', '"Use the text instead" switches back to the message', /^Not valid. The message/.test(await sigOk()), await sigOk());
 
 /* ---------------- Hash and HMAC ---------------- */
+await tab('crypto', 'hash');
 const hashRows = async () => Object.fromEntries((await pg.$$eval('#hashBody tr', trs => trs.map(tr => [tr.children[0].textContent, tr.children[1].textContent, tr.className]))).map(r => [r[0], r]));
 await pg.fill('#hashText', 'abc'); await pg.fill('#hmacKey', ''); await pg.fill('#hashCompare', ''); await pg.waitForTimeout(250);
 let hr = await hashRows();
@@ -666,6 +676,7 @@ await pg.click('#hashFileNote button'); await pg.waitForTimeout(250);
 rec('hash', '"Use the text instead" goes back to the text', /bytes of text/.test(await T('hashSummary')), await T('hashSummary'));
 
 /* ---------------- Password generator ---------------- */
+await tab('crypto', 'pass');
 const pwOut = () => pg.inputValue('#pwOut');
 let pw1 = await pwOut();
 rec('password', 'default: 20 characters with all four kinds', pw1.length === 20 && /[a-z]/.test(pw1) && /[A-Z]/.test(pw1) && /\d/.test(pw1) && /[^A-Za-z0-9]/.test(pw1), pw1);
@@ -686,6 +697,7 @@ await pg.uncheck('#pwNoLook');
 
 /* ---------------- Network planning tools ---------------- */
 await pg.click('#modeSubnet'); await pg.waitForTimeout(200);
+await tab('subnet', 'vlsm');
 const rowsOf = (id) => pg.$$eval('#' + id + ' tr', trs => trs.map(tr => [...tr.children].map(td => td.textContent)));
 const errVis = (id) => pg.$eval('#' + id, el => el.hidden ? '' : el.textContent);
 let nrows = await rowsOf('vlsmBody');
@@ -715,6 +727,7 @@ rec('vlsm', 'base with host bits rounded and noted', (await rowsOf('vlsmBody'))[
 const mergeOut = () => pg.$eval('#mergeOut', el => el.value);
 rec('merge', 'default sample merges to 7 blocks', (await mergeOut()) === '10.0.0.5/32\n10.0.0.6/31\n10.0.0.8/29\n10.0.0.16/30\n10.0.0.20/32\n192.168.0.0/22\n2001:db8::/48', await mergeOut());
 rec('merge', 'summary', /^6 entries merged into 7 blocks, covering 1,040 IPv4 addresses and 1,208,925,819,614,629,174,706,176 IPv6 addresses/.test(await T('mergeSummary')), await T('mergeSummary'));
+await tab('subnet', 'merge');
 await pg.fill('#mergeIn', '10.0.0.5/24\nfoo\n10.0.1.0/24 # second half');
 rec('merge', 'bad lines and host bits reported, rest merged', (await mergeOut()) === '10.0.0.0/23' && /Line 2 \(foo\)/.test(await errVis('mergeErr')) && /Line 1 had host bits set/.test(await errVis('mergeErr')), (await mergeOut()) + ' :: ' + (await errVis('mergeErr')));
 await pg.fill('#mergeIn', '0.0.0.0 - 255.255.255.255\n::/0');
@@ -725,11 +738,139 @@ rec('merge', '1,000-line cap', /Up to 1000 lines/.test(await errVis('mergeErr'))
 nrows = await rowsOf('ovBody');
 rec('overlap', 'default sample: 3 overlaps', nrows.length === 3 && nrows[0][1] === 'HQ LAN (10.1.0.0/16)' && nrows[0][3] === 'First contains the second' && nrows[2][3] === 'Partly overlap' && nrows[2][4] === '512', JSON.stringify(nrows));
 rec('overlap', 'summary flags overlaps', (await T('ovSummary')) === '3 overlaps found among 5 networks.' && (await pg.$eval('#ovSummary', el => el.className)).includes('ov-bad'), await T('ovSummary'));
+await tab('subnet', 'overlap');
 await pg.fill('#ovIn', 'A 10.0.0.0/24\nB 10.0.1.0/24\nC 2001:db8::/33\nD 2001:db8:8000::/33');
 rec('overlap', 'clean plan says no overlaps', (await T('ovSummary')) === 'No overlaps among 4 networks.' && (await rowsOf('ovBody')).length === 0 && (await pg.$eval('#ovSummary', el => el.className)).includes('ov-ok'), await T('ovSummary'));
 await pg.fill('#ovIn', 'Small 10.0.0.0/25\nBig 10.0.0.0/24\nCopy 10.0.0.0/25');
 nrows = await rowsOf('ovBody');
 rec('overlap', 'containment direction and duplicates', JSON.stringify(nrows.map(r => [r[1], r[2], r[3]])) === JSON.stringify([['Small (10.0.0.0/25)', 'Big (10.0.0.0/24)', 'Second contains the first'], ['Small (10.0.0.0/25)', 'Copy (10.0.0.0/25)', 'Same addresses'], ['Big (10.0.0.0/24)', 'Copy (10.0.0.0/25)', 'First contains the second']]), JSON.stringify(nrows));
+
+/* ---------------- Tabs ---------------- */
+{
+  const tabInfo = (sel) => pg.$$eval(sel, bs => bs.map(b => [b.textContent, b.getAttribute('role'), b.getAttribute('aria-selected'), b.tabIndex, b.getAttribute('aria-controls')]));
+  const modes = await tabInfo('.mode-switch .mode-btn');
+  rec('tabs', '4 main tabs with tab roles and panels', modes.length === 4 && modes.every(m => m[1] === 'tab' && m[4]) && modes.map(m => m[0]).join('|') === 'Unit Converter|Subnet & Network|Crypto & Security|Pro Calculators', JSON.stringify(modes));
+  const counts = await pg.$$eval('.sub-tabs', bars => bars.map(b => b.dataset.view + ':' + b.querySelectorAll('[role=tab]').length));
+  rec('tabs', 'sub-tabs: 5 subnet, 8 crypto, 6 pro', counts.join() === 'subnet:5,crypto:8,pro:6', counts.join());
+  await pg.click('#modeCrypto'); await tab('crypto', 'text');
+  const visible = () => pg.$$eval('#cryptoView section.panel', ps => ps.filter(p => !p.hidden).map(p => p.getAttribute('aria-label')));
+  rec('tabs', 'only the selected crypto tab shows', JSON.stringify(await visible()) === JSON.stringify(['Password encryption — AES-256-GCM']), JSON.stringify(await visible()));
+  await pg.focus('#tab-crypto-text'); await pg.keyboard.press('ArrowRight');
+  rec('tabs', 'arrow right moves to the next tab and shows it', (await pg.$eval('#tab-crypto-files', b => b.getAttribute('aria-selected'))) === 'true' && JSON.stringify(await visible()) === JSON.stringify(['File encryption']) && (await pg.evaluate(() => document.activeElement.id)) === 'tab-crypto-files');
+  await pg.keyboard.press('End');
+  rec('tabs', 'End jumps to the last tab', JSON.stringify(await visible()) === JSON.stringify(['Custom cipher playground']));
+  await pg.keyboard.press('ArrowRight');
+  rec('tabs', 'arrow right on the last tab wraps to the first', JSON.stringify(await visible()) === JSON.stringify(['Password encryption — AES-256-GCM']));
+  const roving = await pg.$$eval('#cryptoView .sub-tab', bs => bs.map(b => b.tabIndex).join(''));
+  rec('tabs', 'only the selected tab is in the Tab order', roving === '0' + '-1'.repeat(7), roving);
+  await tab('subnet', 'ipv4').catch(() => {});
+  await pg.click('#modeSubnet'); await tab('subnet', 'ipv6');
+  const sv = await pg.$$eval('#subnetView section.panel', ps => ps.filter(p => !p.hidden).map(p => p.getAttribute('aria-label')));
+  rec('tabs', 'IPv6 tab shows the calculator and its splitter', JSON.stringify(sv) === JSON.stringify(['IPv6 subnet calculator', 'IPv6 subnet splitting']), JSON.stringify(sv));
+  const panelA11y = await pg.$eval('#tab-subnet-ipv6', b => b.getAttribute('aria-controls').split(' ').map(id => { const p = document.getElementById(id); return p && p.getAttribute('role') === 'tabpanel' && p.getAttribute('aria-labelledby') === b.id; }));
+  rec('tabs', 'tabs point to their panels and panels name their tab', panelA11y.length === 2 && panelA11y.every(Boolean));
+  await pg.focus('#modeSubnet'); await pg.keyboard.press('ArrowRight');
+  rec('tabs', 'arrow keys move between the main tabs too', !(await pg.$eval('#cryptoView', v => v.hidden)) && (await pg.$eval('#subnetView', v => v.hidden)));
+  await pg.click('#modeCrypto'); await tab('crypto', 'hash');
+  const pg2 = await ctx.newPage();
+  await pg2.goto(URL0, { waitUntil: 'load' }); await pg2.waitForTimeout(600);
+  await pg2.click('#modeCrypto');
+  rec('tabs', 'the last tab used is remembered on the next visit', (await pg2.$eval('#tab-crypto-hash', b => b.getAttribute('aria-selected'))) === 'true');
+  await pg2.close();
+  await pg.click('#modeSubnet'); await tab('subnet', 'vlsm');
+}
+
+/* ---------------- Pro calculators ---------------- */
+{
+  await pg.click('#modePro'); await tab('pro', 'net');
+  rec('pro', '500 GB at 1 Gbit/s takes 1 h 6 min 40 s', (await T('xfTime')) === '1 h 6 min 40 s', await T('xfTime'));
+  await pg.fill('#xfEff', '94');
+  rec('pro', 'at 94% efficiency: 1 h 10 min 55 s', (await T('xfTime')) === '1 h 10 min 55 s', await T('xfTime'));
+  await pg.fill('#xfSize', '1'); await pg.selectOption('#xfSizeUnit', 'GiB'); await pg.fill('#xfEff', '100'); await pg.fill('#xfRate', '100'); await pg.selectOption('#xfRateUnit', 'Mbit/s');
+  rec('pro', '1 GiB at 100 Mbit/s: 1 min 26 s', (await T('xfTime')) === '1 min 26 s' && (await T('xfBytes')) === '1.074 GB (1 GiB)', (await T('xfTime')) + ' ' + (await T('xfBytes')));
+  await pg.fill('#xfRate', '0');
+  rec('pro', 'zero link speed explained', /above zero/.test(await errOf('xfErr')));
+  await pg.fill('#xfRate', '100');
+  rec('pro', 'TCP defaults: BDP 5 MB, 64 KiB window caps one flow at 13.11 Mbit/s', (await T('tcpBdp')) === '5 MB (4.768 MiB)' && (await T('tcpWinLimit')) === '13.11 Mbit/s' && /limited by the TCP window/.test(await T('tcpNote')), (await T('tcpBdp')) + ' | ' + (await T('tcpWinLimit')) + ' | ' + (await T('tcpNote')));
+  await pg.fill('#tcpWin', '16384'); await pg.fill('#tcpLoss', '0.01');
+  rec('pro', 'with 0.01% loss the Mathis estimate limits one flow to 35.62 Mbit/s', (await T('tcpMathis')) === '35.62 Mbit/s' && (await T('tcpBest')) === '35.62 Mbit/s' && /packet loss/.test(await T('tcpNote')), (await T('tcpMathis')) + ' ' + (await T('tcpNote')));
+  await tab('pro', 'optical');
+  rec('pro', 'optical defaults: 1.9 dB short, 36.2 km reach', /1\.9 dB short/.test(await T('olStatus')) && (await T('olMaxKm')) === '36.2 km' && (await T('olTotal')) === '23.9 dB' && (await T('olRx')) === '-26.9 dBm', (await T('olStatus')) + ' ' + (await T('olMaxKm')));
+  await pg.fill('#olLen', '30');
+  rec('pro', '30 km leaves +3.1 dB', (await T('olMargin')) === '+3.1 dB' && /works, with 3\.1 dB/.test(await T('olStatus')), await T('olStatus'));
+  await pg.selectOption('#olFiber', 'mmf-850');
+  rec('pro', 'fiber preset fills in its loss', (await pg.inputValue('#olDb')) === '3');
+  await pg.fill('#olDb', '0.4');
+  rec('pro', 'a typed loss switches the preset to custom', (await pg.inputValue('#olFiber')) === 'custom');
+  await pg.fill('#olTx', '0'); await pg.fill('#olLen', '0'); await pg.fill('#olConn', '0'); await pg.fill('#olSplice', '0');
+  rec('pro', 'too much light: attenuator suggested', /attenuator of at least 3 dB/.test(await T('olStatus')), await T('olStatus'));
+  await pg.fill('#olConn', '1.5');
+  rec('pro', 'fractional connector count refused', /whole numbers/.test(await errOf('olErr')));
+  await pg.fill('#olConn', '2');
+  await pg.fill('#pwDbm', '10');
+  rec('pro', '10 dBm is 10 mW', (await pg.inputValue('#pwMw')) === '10' && (await T('pwW')) === '0.01 W');
+  await pg.fill('#pwMw', '0.5');
+  rec('pro', '0.5 mW is -3.0103 dBm', (await pg.inputValue('#pwDbm')) === '-3.0103', await pg.inputValue('#pwDbm'));
+  await tab('pro', 'security');
+  const cv = async () => [(await T('cvssScore')), (await T('cvssSeverity'))].join(' ');
+  rec('pro', 'CVSS default vector scores 9.8 Critical', (await cv()) === '9.8 Critical', await cv());
+  await pg.click('#cvssGrid button[data-metric="S"][data-value="C"]');
+  rec('pro', 'changing scope to Changed gives 10.0 and updates the vector', (await cv()) === '10.0 Critical' && (await pg.inputValue('#cvssVector')) === 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H', await pg.inputValue('#cvssVector'));
+  for (const [v, want] of [['CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N', '7.5 High'], ['CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N', '6.1 Medium'], ['AV:L/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H', '5.5 Medium'], ['CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N', '0.0 None'], ['CVSS:3.1/AV:P/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N/E:U/RL:O', '1.6 Low']]) {
+    await pg.fill('#cvssVector', v); rec('pro', 'CVSS ' + v + ' = ' + want, (await cv()) === want, await cv());
+  }
+  rec('pro', 'pasted vector selects its buttons', (await pg.$$eval('#cvssGrid button[aria-checked=true]', bs => bs.map(b => b.dataset.metric + ':' + b.dataset.value).join('/'))) === 'AV:P/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N');
+  await pg.fill('#cvssVector', 'CVSS:3.1/AV:X/AC:L');
+  rec('pro', 'bad vector explained', /not a valid Attack Vector value/.test(await errOf('cvssErr')), await errOf('cvssErr'));
+  await pg.fill('#cvssVector', 'CVSS:3.1/AV:N/AC:L');
+  rec('pro', 'incomplete vector names what is missing', /missing PR, UI, S, C, I, A/.test(await errOf('cvssErr')), await errOf('cvssErr'));
+  await tab('pro', 'uptime');
+  const up = async () => Object.fromEntries(await pg.$$eval('#upBody tr', trs => trs.map(tr => [tr.children[0].textContent, tr.children[1].textContent])));
+  let u = await up();
+  rec('pro', '99.9% allows 8 h 45 min 36 s a year, 43 min 48 s a month', u.Year === '8 h 45 min 36 s' && u.Month === '43 min 48 s' && u.Day === '1 min 26 s', JSON.stringify(u));
+  await pg.click('#upPresets button[data-pct="99.999"]'); u = await up();
+  rec('pro', 'five nines: 5 min 15 s a year', u.Year === '5 min 15 s' && (await pg.inputValue('#upPct')) === '99.999', JSON.stringify(u));
+  rec('pro', '60 minutes a month is 99.86301%', (await T('upFromDown')) === '99.86301%', await T('upFromDown'));
+  rec('pro', 'MTBF 8,760 h and MTTR 4 h is 99.95436%', (await T('mtbfAvail')) === '99.95436%', await T('mtbfAvail'));
+  rec('pro', 'two 99.9% parts in parallel: 99.9999%', (await T('compOut')) === '99.9999%', await T('compOut'));
+  await pg.selectOption('#compMode', 'series');
+  rec('pro', 'two 99.9% parts in series: 99.8001%', (await T('compOut')) === '99.8001%', await T('compOut'));
+  await pg.fill('#upPct', '101');
+  rec('pro', 'availability over 100% refused', /0 to 100/.test(await errOf('upErr')));
+  await pg.fill('#upPct', '99.9');
+  await tab('pro', 'aviation');
+  rec('pro', 'runway 27, wind 300 at 20 gusting 28', (await T('wxHead')) === '17 kt headwind' && (await T('wxCross')) === '10 kt from the right' && (await T('wxGustHead')) === '24 kt headwind' && (await T('wxGustCross')) === '14 kt from the right', [await T('wxHead'), await T('wxCross'), await T('wxGustHead'), await T('wxGustCross')].join(' | '));
+  await pg.fill('#wxRwy', '09L');
+  rec('pro', 'runway 09L, same wind: tailwind and crosswind from the left', (await T('wxHead')) === '17 kt tailwind' && (await T('wxCross')) === '10 kt from the left');
+  await pg.fill('#wxRwy', '40');
+  rec('pro', 'runway 40 refused', /runway number from 1 to 36/.test(await errOf('wxErr')));
+  await pg.fill('#wxRwy', '27'); await pg.fill('#wxGust', '15');
+  rec('pro', 'gusts below the wind speed refused', /at least the wind speed/.test(await errOf('wxErr')));
+  await pg.fill('#wxGust', '');
+  rec('pro', 'no gusts entered', (await T('wxGustHead')) === 'No gusts entered');
+  rec('pro', 'density altitude, 5,431 ft at 35 °C', (await T('daPa')) === '5,431 ft' && (await T('daIsa')) === '4.2 °C' && (await T('daRule')) === '9,121 ft' && (await T('daNws')) === '8,867 ft', [await T('daPa'), await T('daIsa'), await T('daRule'), await T('daNws')].join(' | '));
+  await pg.selectOption('#daOatUnit', 'F'); await pg.fill('#daOat', '95');
+  rec('pro', '95 °F gives the same result', (await T('daRule')) === '9,121 ft');
+  await pg.selectOption('#daAltUnit', 'hPa'); await pg.fill('#daAlt', '1013.2');
+  rec('pro', '1013.2 hPa is read as 29.92 inHg', (await T('daPa')) === '5,431 ft', await T('daPa'));
+  await pg.fill('#daElev', '0'); await pg.fill('#daOat', '59');
+  rec('pro', 'sea level at standard temperature is about 0 ft', Math.abs(Number((await T('daRule')).replace(/[^\d-]/g, ''))) <= 5 && Math.abs(Number((await T('daNws')).replace(/[^\d-]/g, ''))) <= 50, (await T('daRule')) + ' ' + (await T('daNws')));
+  await tab('pro', 'time');
+  rec('pro', 'Unix 1767225600 is 2026-01-01 00:00 UTC, a Thursday', (await T('epUtc')) === '2026-01-01T00:00:00.000Z' && (await T('epDay')) === 'Thursday', await T('epUtc'));
+  await pg.fill('#epIn', '1767225600000');
+  rec('pro', 'milliseconds are recognised', (await T('epUtc')) === '2026-01-01T00:00:00.000Z' && (await T('epSec')) === '1767225600');
+  await pg.fill('#epIn', '2147483648');
+  rec('pro', 'past the 2038 limit is flagged', /2038/.test(await pg.$eval('#ep2038', e => e.hidden ? '' : e.textContent)) && (await T('epUtc')) === '2038-01-19T03:14:08.000Z');
+  await pg.fill('#epIn', 'yesterday');
+  rec('pro', 'text that is not a timestamp is explained', /Enter a Unix timestamp/.test(await errOf('epErr')));
+  await pg.click('#epNow');
+  rec('pro', '"Use the time now" is within a few seconds', Math.abs(Number(await pg.inputValue('#epIn')) - Date.now() / 1000) < 5 && (await T('epRel')) === 'Now');
+  rec('pro', 'date to timestamp: 2027-01-01T00:00:00Z is 1798761600', (await T('epFromDate')) === '1798761600');
+  await pg.fill('#epDate', '2027-01-01T05:30:00+05:30');
+  rec('pro', 'date with an offset', (await T('epFromDate')) === '1798761600');
+  await pg.fill('#epDate', 'next Tuesday');
+  rec('pro', 'unreadable date shows a dash', (await T('epFromDate')) === '—');
+}
 
 /* ---------------- Layout at phone width ---------------- */
 const mob = await ctx.newPage();
@@ -759,17 +900,17 @@ async function overflow(tag) {
 await overflow('Converter');
 await mob.screenshot({ path: OUT + '/m-converter.png', fullPage: true });
 await mob.click('#modeSubnet'); await mob.waitForTimeout(300);
-await mob.fill('#v6Input', '2001:db8:abcd:12:3456:789a:bcde:f012/64');
-await mob.fill('#splitCount', '4');
-await mob.fill('#vlsmBase', '2001:db8:abcd::/48'); await mob.fill('#vlsmNeeds', 'Users 500\nServers /60');
-await mob.fill('#ovIn', 'Data centre 2001:db8:abcd:1234::/64\nOverlay 2001:db8:abcd:1234:8000::/65');
-await overflow('Subnet');
+await tab('subnet', 'ipv4', mob); await mob.fill('#splitCount', '4'); await overflow('Subnet: IPv4');
+await tab('subnet', 'ipv6', mob); await mob.fill('#v6Input', '2001:db8:abcd:12:3456:789a:bcde:f012/64'); await overflow('Subnet: IPv6');
+await tab('subnet', 'vlsm', mob); await mob.fill('#vlsmBase', '2001:db8:abcd::/48'); await mob.fill('#vlsmNeeds', 'Users 500\nServers /60'); await overflow('Subnet: VLSM');
+await tab('subnet', 'overlap', mob); await mob.fill('#ovIn', 'Data centre 2001:db8:abcd:1234::/64\nOverlay 2001:db8:abcd:1234:8000::/65'); await overflow('Subnet: overlaps');
 await mob.screenshot({ path: OUT + '/m-subnet.png', fullPage: true });
 await mob.click('#modeCrypto'); await mob.waitForTimeout(300);
-await mob.click('#pqGenBtn');
-await mob.click('#sigGenBtn');
-await mob.fill('#hashText', 'abc');
-await overflow('Crypto & Steganography');
+await tab('crypto', 'pq', mob); await mob.click('#pqGenBtn'); await overflow('Crypto: post-quantum');
+await tab('crypto', 'sign', mob); await mob.click('#sigGenBtn'); await overflow('Crypto: signatures');
+await tab('crypto', 'hash', mob); await mob.fill('#hashText', 'abc'); await overflow('Crypto: hash');
+await mob.click('#modePro'); await mob.waitForTimeout(200);
+for (const k of ['net', 'optical', 'security', 'uptime', 'aviation', 'time']) { await tab('pro', k, mob); await overflow('Pro: ' + k); }
 await mob.screenshot({ path: OUT + '/m-crypto.png', fullPage: true });
 rec('layout', 'no script errors on phone page', merrs.length === 0, merrs.join(' | '));
 
@@ -806,14 +947,14 @@ rec('layout', 'no script errors on phone page', merrs.length === 0, merrs.join('
   rec('pwa', 'offline: page loads from the cache', (await pp.title()) === 'Hexanvil' && !!(await pp.$('#modeCrypto')));
   await pp.locator('#cats .cat-btn').nth(0).click(); await pp.selectOption('#fromUnit', 'mi'); await pp.selectOption('#toUnit', 'km'); await pp.fill('#fromVal', '1');
   rec('pwa', 'offline: converter works', (await pp.inputValue('#toVal')).startsWith('1.609344'), await pp.inputValue('#toVal'));
-  await pp.click('#modeSubnet'); await pp.fill('#vlsmBase', '10.0.0.0/24'); await pp.fill('#vlsmNeeds', 'A 50');
+  await pp.click('#modeSubnet'); await tab('subnet', 'vlsm', pp); await pp.fill('#vlsmBase', '10.0.0.0/24'); await pp.fill('#vlsmNeeds', 'A 50');
   rec('pwa', 'offline: VLSM planner works', (await pp.$$eval('#vlsmBody tr', t => t.length)) === 1);
-  await pp.click('#modeCrypto');
+  await pp.click('#modeCrypto'); await tab('crypto', 'text', pp);
   await pp.fill('#aesText', 'offline secret'); await pp.fill('#aesPass', 'correct horse battery'); await pp.click('#aesEncBtn');
   for (let i = 0; i < 60; i++) { if (await pp.inputValue('#aesOut')) break; await pp.waitForTimeout(100); }
   const offBlob = await pp.inputValue('#aesOut');
   rec('pwa', 'offline: Argon2id encryption works', offBlob.startsWith('SFgC'), offBlob.slice(0, 12));
-  await pp.selectOption('#sigAlg', 'ML-DSA-65'); await pp.click('#sigGenBtn'); await pp.fill('#sigMsg', 'offline'); await pp.click('#sigSignBtn'); await pp.waitForTimeout(400); await pp.click('#sigVerifyBtn');
+  await tab('crypto', 'sign', pp); await pp.selectOption('#sigAlg', 'ML-DSA-65'); await pp.click('#sigGenBtn'); await pp.fill('#sigMsg', 'offline'); await pp.click('#sigSignBtn'); await pp.waitForTimeout(400); await pp.click('#sigVerifyBtn');
   rec('pwa', 'offline: ML-DSA-65 signing works', /^Valid /.test(await pp.$eval('#sigOk', e => e.textContent)));
   rec('pwa', 'offline: no script errors', perrs.length === 0, perrs.join(' | '));
   await pctx.setOffline(false);

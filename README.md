@@ -40,6 +40,13 @@ already used by many unrelated projects. There is no server component.
   merger that turns networks and address ranges into the fewest CIDR blocks,
   and an overlap checker that lists every pair of networks that share
   addresses.
+- 🧮 **Pro calculators:** data transfer time, TCP throughput and
+  bandwidth-delay product (with the Mathis loss estimate), optical link budget
+  and dBm/mW, CVSS v3.1 base score, availability and SLA downtime, MTBF and
+  redundancy, aviation wind components and density altitude, and Unix time.
+- 🗂️ **Tabs, not clutter:** each toolkit has its own row of tabs, so only one
+  tool shows at a time. Arrow keys move between tabs, and the last tab you
+  used is remembered.
 - 📲 **Installable app:** add it to the home screen on iPhone or Android, or
   install it on a computer; it then works fully offline.
 - 🔐 **Crypto & steganography demos**, all run locally in your browser:
@@ -83,6 +90,13 @@ already used by many unrelated projects. There is no server component.
 |:---:|:---:|:---:|
 | [![VLSM planner](docs/screenshots/network-vlsm.png)](docs/screenshots/network-vlsm.png)<br>**VLSM planner**<br>Name each subnet and its host count; largest blocks go first, with free space listed. | [![Merge ranges](docs/screenshots/network-merge.png)](docs/screenshots/network-merge.png)<br>**Merge into CIDR blocks**<br>Networks and ranges, IPv4 and IPv6 mixed, summarised into the fewest blocks. | [![Overlap checker](docs/screenshots/network-overlap.png)](docs/screenshots/network-overlap.png)<br>**Overlap checker**<br>Every pair that shares addresses, which contains which, and how many are shared. |
 
+### Pro calculators
+
+| | | |
+|:---:|:---:|:---:|
+| [![TCP throughput](docs/screenshots/pro-tcp.png)](docs/screenshots/pro-tcp.png)<br>**TCP throughput**<br>Bandwidth-delay product, window limit and the loss-limited estimate for one flow. | [![Optical link budget](docs/screenshots/pro-optical.png)](docs/screenshots/pro-optical.png)<br>**Optical link budget**<br>Fiber, connector and splice loss against receiver sensitivity, with the longest run that still works. | [![CVSS](docs/screenshots/pro-cvss.png)](docs/screenshots/pro-cvss.png)<br>**CVSS v3.1**<br>Pick the base metrics or paste a vector; score, severity and subscores. |
+| [![Uptime](docs/screenshots/pro-uptime.png)](docs/screenshots/pro-uptime.png)<br>**Availability and downtime**<br>What 99.9% or five nines allows per year, month, week and day. | [![Wind components](docs/screenshots/pro-wind.png)](docs/screenshots/pro-wind.png)<br>**Wind components**<br>Headwind and crosswind for a runway, including gusts. | [![Unix time](docs/screenshots/pro-time.png)](docs/screenshots/pro-time.png)<br>**Unix time**<br>Timestamps to dates and back, with the 2038 limit flagged. |
+
 ### Crypto & steganography
 
 | | | |
@@ -119,10 +133,9 @@ bunx serve client/dist
 
 The same checks that run on every push can be run locally: 70 known-answer
 tests for the crypto, 24 crypto tool tests cross-checked against OpenSSL, 52
-unit and property tests for the network planning tools, and 292 browser checks
-covering the converter, the subnet calculators, the network planning tools,
-the crypto tools, steganography, phone layout, the installable app and
-offline use, and network use:
+unit and property tests for the network planning tools, 49 calculator tests
+(including all 2,592 CVSS base vectors), and 362 browser checks covering every
+tab, phone layout, the installable app and offline use, and network use:
 
 ```sh
 bun run build
