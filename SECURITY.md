@@ -39,8 +39,12 @@ service from very large inputs pasted by the user.
 - The service worker that makes the app work offline caches only the page's
   own files, fonts included, and the page contacts no other site. A content
   security policy in the page stops it loading scripts from, or sending data
-  to, any other site. It never stores what you type, your keys or
+  to, any other site. The page never stores what you type, your keys or
   your files.
+- A security self-review of the encryption tools, done on January 1, 2027,
+  is published in [docs/security-review.md](docs/security-review.md), with each
+  finding and whether it is fixed or planned. It is a self-review, not an
+  independent audit.
 - SHA-1 and MD5 are offered only to check old published checksums. They are
   broken for security use, and the page labels them as legacy.
 - This page has **not** had an independent security audit. Treat it as a

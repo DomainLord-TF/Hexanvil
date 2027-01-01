@@ -208,9 +208,12 @@ Steganography tabs.
 - **TC-9 is a teaching/playground cipher. Do not protect real data with it.**
 - The AES-256-GCM, Argon2id, ML-KEM-768, X-Wing, ML-DSA-65, Ed25519, hash and
   HMAC tools use standard algorithms, and every change runs known-answer tests
-  against published vectors, including NIST's ACVP vectors for ML-DSA-65
-  (`tests/kat.mjs`).
+  against published vectors, including NIST's ACVP vectors for ML-KEM-768
+  and ML-DSA-65 (`tests/kat.mjs`).
   They have not had an independent audit and carry no security guarantee.
+- A security self-review from January 1, 2027, with each finding and its
+  status, is in [docs/security-review.md](docs/security-review.md). It is a
+  self-review, not an independent audit.
 - The blob formats are documented in [docs/CRYPTO-FORMAT.md](docs/CRYPTO-FORMAT.md).
   Blobs from older versions (PBKDF2, with or without a header) still open.
 - Found a security problem? See [SECURITY.md](SECURITY.md).
